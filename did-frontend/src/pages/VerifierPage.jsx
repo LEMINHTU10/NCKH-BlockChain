@@ -28,14 +28,12 @@ export default function VerifierPage({ account }) {
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState('verify'); // 'verify' | 'audit'
 
-  // Camera & Image Scan State
-  const [isCameraActive, setIsCameraActive] = useState(false);
-  const [cameraError, setCameraError] = useState(null);
-  const videoRef = useRef(null);
-  const canvasRef = useRef(null);
+  // Image & File Upload State
+  const [uploadedFileName, setUploadedFileName] = useState(null);
+  const [uploadedImagePreview, setUploadedImagePreview] = useState(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [scanError, setScanError] = useState(null);
   const fileInputRef = useRef(null);
-  const streamRef = useRef(null);
-  const animFrameId = useRef(null);
 
   // Audit Log State
   const [auditLog, setAuditLog] = useState([]);
@@ -49,179 +47,26 @@ export default function VerifierPage({ account }) {
   ]);
 
   useEffect(() => {
-    return () => {
-      stopCamera();
-    };
-  }, []);
-
-  useEffect(() => {
     if (activeTab === 'audit') {
       loadAuditLog();
     }
   }, [activeTab]);
 
-  const isScanningRef = useRef(false);
-  const barcodeDetectorRef = useRef(null);
-
-  // Camera Handlers
-  async function startCamera() {
-    setIsCameraActive(true);
-    setCameraError(null);
-    try {
-      if (typeof window !== "undefined" && "BarcodeDetector" in window) {
-        try {
-          barcodeDetectorRef.current = new window.BarcodeDetector({ formats: ["qr_code"] });
-        } catch (e) {
-          console.warn("BarcodeDetector không hỗ trợ:", e);
+  // Quét mã QR từ ảnh với thuật toán đa lớp (Native BarcodeDetector + jsQR viền trắng Quiet-Zone, Đa tỷ lệ, Tăng tương phản)
+  async function scanQrFromImage(img) {
+    // 1. Thử BarcodeDetector nguyên bản của trình duyệt (chuẩn xác cao, xử lý moiré & góc nghiêng tốt)
+    if (typeof window !== "undefined" && "BarcodeDetector" in window) {
+      try {
+        const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+        const barcodes = await detector.detect(img);
+        if (barcodes && barcodes.length > 0 && barcodes[0].rawValue) {
+          return barcodes[0].rawValue;
         }
-      }
-
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { 
-          facingMode: "environment", 
-          width: { ideal: 1280, min: 640 }, 
-          height: { ideal: 720, min: 480 } 
-        },
-      });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        videoRef.current.setAttribute("playsinline", "true");
-        await videoRef.current.play();
-        requestAnimationFrame(scanVideoFrame);
-      }
-    } catch (err) {
-      console.error("Camera access error:", err);
-      setCameraError("Không thể bật Camera: " + (err.message || "Bị từ chối quyền truy cập"));
-      setIsCameraActive(false);
-    }
-  }
-
-  function stopCamera() {
-    if (animFrameId.current) {
-      cancelAnimationFrame(animFrameId.current);
-      animFrameId.current = null;
-    }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-    }
-    isScanningRef.current = false;
-    setIsCameraActive(false);
-  }
-
-  async function scanVideoFrame() {
-    if (!videoRef.current || videoRef.current.readyState < 2) {
-      animFrameId.current = requestAnimationFrame(scanVideoFrame);
-      return;
-    }
-    if (isScanningRef.current) {
-      animFrameId.current = requestAnimationFrame(scanVideoFrame);
-      return;
-    }
-    isScanningRef.current = true;
-
-    try {
-      const video = videoRef.current;
-      const vw = video.videoWidth;
-      const vh = video.videoHeight;
-
-      // ── CHIẾN LƯỢC 1: Native BarcodeDetector (Chuẩn xác, tốc độ cao, xử lý moiré màn hình tốt)
-      if (barcodeDetectorRef.current) {
-        try {
-          const barcodes = await barcodeDetectorRef.current.detect(video);
-          if (barcodes && barcodes.length > 0 && barcodes[0].rawValue) {
-            const raw = barcodes[0].rawValue;
-            stopCamera();
-            setVpJson(raw);
-            executeVerification(raw);
-            return;
-          }
-        } catch (e) {}
-      }
-
-      // ── CHIẾN LƯỢC 2: jsQR với Vùng cắt Trung tâm (Center Crop) + Viền trắng Quiet Zone 30px
-      // Trùng khớp chính xác với khung vuông màu xanh trên camera, loại bỏ viền đen/bàn phím xung quanh
-      if (vw > 0 && vh > 0) {
-        const cropSize = Math.round(Math.min(vw, vh) * 0.72);
-        const startX = Math.round((vw - cropSize) / 2);
-        const startY = Math.round((vh - cropSize) / 2);
-
-        const canvas = canvasRef.current || document.createElement("canvas");
-        const targetDim = Math.min(cropSize, 640);
-        const padding = 30; // Viền trắng Quiet Zone bắt buộc cho jsQR
-        canvas.width = targetDim + padding * 2;
-        canvas.height = targetDim + padding * 2;
-        const ctx = canvas.getContext("2d", { willReadFrequently: true });
-
-        if (ctx) {
-          ctx.fillStyle = "#ffffff";
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          ctx.drawImage(video, startX, startY, cropSize, cropSize, padding, padding, targetDim, targetDim);
-
-          let imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-          let code = jsQR(imgData.data, imgData.width, imgData.height, {
-            inversionAttempts: "attemptBoth",
-          });
-
-          if (code && code.data) {
-            stopCamera();
-            setVpJson(code.data);
-            executeVerification(code.data);
-            return;
-          }
-
-          // ── CHIẾN LƯỢC 3: Tăng cường tương phản (Contrast Boost) xử lý lóa sáng từ màn hình máy tính
-          ctx.fillStyle = "#ffffff";
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          ctx.filter = "contrast(1.5) brightness(1.05)";
-          ctx.drawImage(video, startX, startY, cropSize, cropSize, padding, padding, targetDim, targetDim);
-          ctx.filter = "none";
-          imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-          code = jsQR(imgData.data, imgData.width, imgData.height, {
-            inversionAttempts: "attemptBoth",
-          });
-
-          if (code && code.data) {
-            stopCamera();
-            setVpJson(code.data);
-            executeVerification(code.data);
-            return;
-          }
-
-          // ── CHIẾN LƯỢC 4: Fallback quét toàn khung hình (Full Frame)
-          const fullCanvas = document.createElement("canvas");
-          const fullScale = Math.min(1, 800 / Math.max(vw, vh));
-          fullCanvas.width = Math.round(vw * fullScale);
-          fullCanvas.height = Math.round(vh * fullScale);
-          const fullCtx = fullCanvas.getContext("2d", { willReadFrequently: true });
-          if (fullCtx) {
-            fullCtx.drawImage(video, 0, 0, fullCanvas.width, fullCanvas.height);
-            const fullImgData = fullCtx.getImageData(0, 0, fullCanvas.width, fullCanvas.height);
-            code = jsQR(fullImgData.data, fullImgData.width, fullImgData.height, {
-              inversionAttempts: "attemptBoth",
-            });
-            if (code && code.data) {
-              stopCamera();
-              setVpJson(code.data);
-              executeVerification(code.data);
-              return;
-            }
-          }
-        }
-      }
-    } catch (err) {
-      console.warn("Scan video frame error:", err);
-    } finally {
-      isScanningRef.current = false;
-      if (isCameraActive) {
-        animFrameId.current = requestAnimationFrame(scanVideoFrame);
+      } catch (e) {
+        console.warn("BarcodeDetector fallback:", e);
       }
     }
-  }
 
-  // Quét mã QR từ ảnh với thuật toán đa lớp: Viền trắng Quiet-Zone, Đa tỷ lệ, Tự động đảo màu, Tăng độ tương phản
-  function scanQrFromImageElement(img) {
     const naturalW = img.naturalWidth || img.width;
     const naturalH = img.naturalHeight || img.height;
 
@@ -233,7 +78,7 @@ export default function VerifierPage({ account }) {
         const ctx = canvas.getContext("2d", { willReadFrequently: true });
         if (!ctx) return null;
 
-        // Tạo viền trắng Quiet Zone (bắt buộc theo chuẩn QR để jsQR nhận diện được mẫu căn góc)
+        // Tạo viền trắng Quiet Zone (bắt buộc theo tiêu chuẩn QR code để thuật toán nhận diện được 3 mẫu căn góc)
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -253,42 +98,42 @@ export default function VerifierPage({ account }) {
       }
     };
 
-    // 1. Quét với kích thước gốc + lề trắng chuẩn 40px (giải quyết 95% lỗi ảnh bị cắt sát viền)
+    // 1. Quét với kích thước gốc + lề trắng chuẩn 40px (giải quyết 95% ảnh chụp bị sát mép)
     let data = tryScan(naturalW, naturalH, 40, "attemptBoth");
     if (data) return data;
 
-    // 2. Quét không lề phòng trường hợp ảnh đã có sẵn viền rộng
+    // 2. Quét không lề nếu ảnh gốc đã có viền trắng rộng
     data = tryScan(naturalW, naturalH, 0, "attemptBoth");
     if (data) return data;
 
-    // 3. Quét đa tỷ lệ (Multi-scale: 800px, 600px, 500px, 400px, 1000px)
-    const targetScales = [800, 600, 500, 400, 1000];
+    // 3. Quét đa tỷ lệ (Multi-scale: 800px, 600px, 1000px, 400px, 1200px)
+    const targetScales = [800, 600, 1000, 400, 1200];
     for (const targetW of targetScales) {
-      if (Math.abs(naturalW - targetW) > 60) {
+      if (Math.abs(naturalW - targetW) > 50) {
         const targetH = Math.round((naturalH / naturalW) * targetW);
-        data = tryScan(targetW, targetH, 30, "attemptBoth");
+        data = tryScan(targetW, targetH, 35, "attemptBoth");
         if (data) return data;
       }
     }
 
-    // 4. Quét tăng cường độ tương phản (Contrast enhancement)
+    // 4. Quét tăng cường tương phản (xử lý màn hình bị lóa sáng hoặc chênh lệch độ tương phản)
     data = tryScan(Math.min(naturalW, 800), Math.round((naturalH / naturalW) * Math.min(naturalW, 800)), 40, "attemptBoth", 1.4);
     if (data) return data;
 
     // 5. Cắt vùng trung tâm (Center crop nếu là ảnh chụp màn hình cả trang web)
-    if (naturalW > 600 && naturalH > 400) {
+    if (naturalW > 400 && naturalH > 300) {
       try {
         const cropCanvas = document.createElement("canvas");
-        const cropSize = Math.round(Math.min(naturalW, naturalH) * 0.7);
-        cropCanvas.width = cropSize + 40;
-        cropCanvas.height = cropSize + 40;
+        const cropSize = Math.round(Math.min(naturalW, naturalH) * 0.75);
+        cropCanvas.width = cropSize + 60;
+        cropCanvas.height = cropSize + 60;
         const ctx = cropCanvas.getContext("2d", { willReadFrequently: true });
         if (ctx) {
           ctx.fillStyle = "#ffffff";
           ctx.fillRect(0, 0, cropCanvas.width, cropCanvas.height);
           const startX = Math.round((naturalW - cropSize) / 2);
           const startY = Math.round((naturalH - cropSize) / 2);
-          ctx.drawImage(img, startX, startY, cropSize, cropSize, 20, 20, cropSize, cropSize);
+          ctx.drawImage(img, startX, startY, cropSize, cropSize, 30, 30, cropSize, cropSize);
           const imgData = ctx.getImageData(0, 0, cropCanvas.width, cropCanvas.height);
           const res = jsQR(imgData.data, imgData.width, imgData.height, { inversionAttempts: "attemptBoth" });
           if (res && res.data) return res.data;
@@ -299,12 +144,15 @@ export default function VerifierPage({ account }) {
     return null;
   }
 
-  function handleImageUpload(e) {
-    const file = e.target.files?.[0];
+  // Xử lý tệp được tải lên (Ảnh chụp QR hoặc tệp JSON xuất trình)
+  async function processUploadedFile(file) {
     if (!file) return;
+    setScanError(null);
+    setUploadedFileName(file.name);
 
     // Hỗ trợ trường hợp người dùng nạp trực tiếp file JSON
     if (file.name.endsWith(".json") || file.type === "application/json") {
+      setUploadedImagePreview(null);
       const reader = new FileReader();
       reader.onload = (event) => {
         const text = event.target.result;
@@ -312,27 +160,61 @@ export default function VerifierPage({ account }) {
         executeVerification(text);
       };
       reader.readAsText(file);
-      e.target.value = "";
       return;
     }
 
     // Xử lý tệp hình ảnh
     const reader = new FileReader();
     reader.onload = (event) => {
+      const dataUrl = event.target.result;
+      setUploadedImagePreview(dataUrl);
+
       const img = new Image();
-      img.onload = () => {
-        const qrData = scanQrFromImageElement(img);
+      img.onload = async () => {
+        const qrData = await scanQrFromImage(img);
         if (qrData) {
           setVpJson(qrData);
           executeVerification(qrData);
         } else {
-          alert("Không tìm thấy mã QR trong hình ảnh. Vui lòng chọn ảnh chụp mã QR rõ nét hơn hoặc dùng camera để quét trực tiếp!");
+          setScanError("Không tìm thấy mã QR trong hình ảnh vừa tải lên. Hãy thử ảnh chụp rõ nét hơn hoặc dán chuỗi JSON trực tiếp vào ô bên dưới!");
         }
       };
-      img.src = event.target.result;
+      img.src = dataUrl;
     };
     reader.readAsDataURL(file);
+  }
+
+  function handleFileInputChange(e) {
+    const file = e.target.files?.[0];
+    if (file) {
+      processUploadedFile(file);
+    }
     e.target.value = "";
+  }
+
+  function handleDragOver(e) {
+    e.preventDefault();
+    setIsDragging(true);
+  }
+
+  function handleDragLeave(e) {
+    e.preventDefault();
+    setIsDragging(false);
+  }
+
+  function handleDrop(e) {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer?.files?.[0];
+    if (file) {
+      processUploadedFile(file);
+    }
+  }
+
+  function clearUploadedImage() {
+    setUploadedFileName(null);
+    setUploadedImagePreview(null);
+    setScanError(null);
   }
 
   // Tải Lịch sử Thẩm định On-Chain (Audit Log)
@@ -636,78 +518,112 @@ export default function VerifierPage({ account }) {
           {/* LEFT COLUMN: Input, Camera Scanner & Verification Steps (5 / 12) */}
           <div className="lg:col-span-5 flex flex-col gap-6">
             
-            {/* Input Card with Camera */}
+            {/* Input Card with QR Image / JSON Upload */}
             <div className="bg-white rounded-xl border border-border-ui shadow-sm overflow-hidden flex flex-col">
               <div className="px-5 py-4 border-b border-border-ui bg-surface-subtle flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-primary text-[20px]">qr_code_scanner</span>
-                  <h2 className="text-[15px] font-bold text-text-main tracking-tight">Dữ Liệu Trình Ký (VP JSON / QR)</h2>
+                  <span className="material-symbols-outlined text-primary text-[20px]">upload_file</span>
+                  <h2 className="text-[15px] font-bold text-text-main tracking-tight">Dữ Liệu Trình Ký (VP JSON / Ảnh QR)</h2>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-2">
                   <input
                     type="file"
                     ref={fileInputRef}
-                    onChange={handleImageUpload}
+                    onChange={handleFileInputChange}
                     accept="image/*,.json"
                     className="hidden"
                   />
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="px-2.5 py-1 rounded bg-white hover:bg-slate-100 border border-border-ui text-text-main text-[11px] font-semibold flex items-center gap-1 shadow-xs transition-colors cursor-pointer"
-                    title="Tải file ảnh mã QR từ máy"
+                    className="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-dark text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
+                    title="Tải file ảnh mã QR hoặc file .json từ máy tính"
                   >
-                    <span className="material-symbols-outlined text-[14px]">image</span>
-                    <span>Tải Ảnh QR</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={isCameraActive ? stopCamera : startCamera}
-                    className={`px-2.5 py-1 rounded text-[11px] font-semibold flex items-center gap-1 shadow-xs transition-colors cursor-pointer ${
-                      isCameraActive 
-                        ? 'bg-red-600 text-white hover:bg-red-700' 
-                        : 'bg-primary text-white hover:bg-primary-dark'
-                    }`}
-                  >
-                    <span className="material-symbols-outlined text-[14px]">{isCameraActive ? 'videocam_off' : 'videocam'}</span>
-                    <span>{isCameraActive ? 'Tắt Camera' : 'Quét Camera'}</span>
+                    <span className="material-symbols-outlined text-[16px]">add_photo_alternate</span>
+                    <span>Tải Ảnh QR / Tệp JSON</span>
                   </button>
                 </div>
               </div>
 
               <div className="p-5 flex flex-col gap-4">
                 
-                {/* Live Camera Viewfinder if active */}
-                {isCameraActive && (
-                  <div className="relative rounded-xl overflow-hidden bg-slate-900 border-2 border-primary aspect-video flex flex-col items-center justify-center">
-                    <video ref={videoRef} className="w-full h-full object-cover" />
-                    
-                    {/* Holographic targeting frame */}
-                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                      <div className="relative w-48 h-48 border-2 border-dashed border-primary-light rounded-xl flex items-center justify-center shadow-[0_0_15px_rgba(11,94,215,0.4)]">
-                        <div className="absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-transparent via-primary-light to-transparent animate-pulse"></div>
+                {/* Upload Zone & Drag and Drop Area */}
+                {!uploadedImagePreview ? (
+                  <div
+                    onDragOver={handleDragOver}
+                    onDragLeave={handleDragLeave}
+                    onDrop={handleDrop}
+                    onClick={() => fileInputRef.current?.click()}
+                    className={`border-2 border-dashed rounded-xl p-5 flex flex-col items-center justify-center text-center cursor-pointer transition-all ${
+                      isDragging 
+                        ? 'border-primary bg-primary/5 scale-[0.99]' 
+                        : 'border-border-ui bg-surface-subtle hover:bg-slate-50 hover:border-primary-light'
+                    }`}
+                  >
+                    <div className="w-12 h-12 rounded-full bg-blue-50 text-primary flex items-center justify-center mb-2 shadow-xs">
+                      <span className="material-symbols-outlined text-[24px]">qr_code_scanner</span>
+                    </div>
+                    <p className="text-xs font-bold text-text-main">
+                      Kéo thả ảnh mã QR hoặc tệp .json vào đây
+                    </p>
+                    <p className="text-[11px] text-text-sub mt-1">
+                      hoặc <span className="text-primary font-semibold underline">nhấp để duyệt tệp từ máy tính</span> (PNG, JPG, WEBP, JSON)
+                    </p>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between p-3 rounded-xl border border-border-ui bg-slate-50">
+                    <div className="flex items-center gap-3">
+                      <div className="w-16 h-16 rounded-lg overflow-hidden bg-white border border-border-ui flex items-center justify-center shrink-0">
+                        <img 
+                          src={uploadedImagePreview} 
+                          alt="Ảnh mã QR đã tải" 
+                          className="w-full h-full object-contain p-1"
+                        />
+                      </div>
+                      <div className="flex flex-col">
+                        <span className="text-xs font-bold text-text-main truncate max-w-[200px]" title={uploadedFileName}>
+                          {uploadedFileName || "Ảnh mã QR"}
+                        </span>
+                        <span className="text-[11px] text-emerald-600 font-semibold flex items-center gap-1 mt-0.5">
+                          <span className="material-symbols-outlined text-[14px]">check_circle</span>
+                          Đã quét và nạp dữ liệu VP
+                        </span>
                       </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={clearUploadedImage}
+                      className="px-2.5 py-1 text-xs rounded border border-border-ui bg-white hover:bg-red-50 hover:text-red-600 text-text-sub font-semibold flex items-center gap-1 transition-all cursor-pointer"
+                      title="Xóa và chọn ảnh khác"
+                    >
+                      <span className="material-symbols-outlined text-[14px]">delete</span>
+                      <span>Đổi ảnh</span>
+                    </button>
+                  </div>
+                )}
 
-                    <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between text-[10px] font-mono text-white bg-black/60 px-2 py-1 rounded">
-                      <span className="flex items-center gap-1 text-emerald-400">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
-                        Đang quét mã QR...
-                      </span>
-                      <span>jsQR Engine Active</span>
+                {scanError && (
+                  <div className="p-3 rounded-lg text-xs bg-amber-50 text-amber-800 border border-amber-200 flex items-start gap-2">
+                    <span className="material-symbols-outlined text-[16px] text-amber-600 mt-0.5 shrink-0">warning</span>
+                    <div className="flex flex-col">
+                      <span className="font-semibold">Lưu ý khi quét ảnh:</span>
+                      <span>{scanError}</span>
                     </div>
                   </div>
                 )}
 
-                {cameraError && (
-                  <div className="p-2.5 rounded text-xs bg-red-50 text-red-700 border border-red-200">
-                    {cameraError}
-                  </div>
-                )}
-
-                <p className="text-xs text-text-muted">
-                  Dán nội dung JSON-LD của VP hoặc bật camera / tải file ảnh chụp mã QR để tự động thẩm định:
-                </p>
+                <div className="flex items-center justify-between text-xs text-text-sub">
+                  <span>Hoặc dán trực tiếp chuỗi JSON-LD bên dưới:</span>
+                  {vpJson && (
+                    <button
+                      type="button"
+                      onClick={() => { setVpJson(''); clearUploadedImage(); }}
+                      className="text-[11px] text-text-sub hover:text-red-600 underline cursor-pointer"
+                    >
+                      Xóa nội dung
+                    </button>
+                  )}
+                </div>
 
                 <form onSubmit={(e) => { e.preventDefault(); executeVerification(); }} className="flex flex-col gap-3">
                   <textarea 
