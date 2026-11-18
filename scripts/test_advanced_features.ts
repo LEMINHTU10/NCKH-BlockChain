@@ -20,7 +20,6 @@ async function main() {
   console.log(`👨‍🎓 Student (Sinh viên)   : ${studentWallet.address}`);
   console.log(`🏢 Verifier (Doanh nghiệp): ${verifierWallet.address}\n`);
 
-  // Đảm bảo sinh viên đã đăng ký DID
   const didDoc = await didRegistry.resolveDID(studentWallet.address);
   if (!didDoc.isActive) {
     console.log("📝 Đăng ký DID cho Sinh viên...");
@@ -29,7 +28,6 @@ async function main() {
     console.log("   ✅ Đã đăng ký DID on-chain");
   }
 
-  // 2. Dữ liệu bằng cấp với 8 thuộc tính
   const rawClaims: Record<string, string> = {
     studentName: "Lê Minh Tú",
     studentId: "0405369",
@@ -69,13 +67,12 @@ async function main() {
     studentWallet.address,
     rootHash,
     "BachelorDegree",
-    0 // Không hết hạn
+    0 
   );
   const receiptIssue = await txIssue.wait();
   console.log(`   ✅ Đã phát hành thành công! Tx: ${txIssue.hash}`);
   console.log(`   ⛽ Gas tiêu thụ: ${receiptIssue?.gasUsed.toString()} gas`);
 
-  // 4. Sinh Verifiable Presentation (Tiết lộ: Tên, Ngành, Xếp loại, Năm; Ẩn: GPA, CCCD, Ngày sinh, Mã SV)
   console.log("\n🛡️  [3] Sinh Verifiable Presentation (Selective Disclosure + Anti-Replay)...");
   const disclosedKeys = ["studentName", "major", "classification", "graduationYear"];
   const t2 = performance.now();
@@ -97,7 +94,7 @@ async function main() {
     vcHash: rootHash,
     holder: studentWallet.address,
     timestamp: now,
-    expiresAt: now + 15 * 60 * 1000, // 15 phút
+    expiresAt: now + 15 * 60 * 1000, 
     nonce: ethers.hexlify(ethers.randomBytes(16)),
     audience: "FPT_SOFTWARE",
     disclosedKeys: disclosedKeys.sort(),
@@ -113,15 +110,12 @@ async function main() {
   console.log(`   ⏱️  Thời gian sinh VP: ${(t3 - t2).toFixed(3)} ms`);
   console.log(`   📦 Dung lượng Payload: ${Buffer.byteLength(payloadString, "utf8")} bytes`);
 
-  // 5. Doanh nghiệp (Verifier) Xác minh
   console.log("\n🔍 [4] Doanh nghiệp Xác minh Toán học & Blockchain...");
   const t4 = performance.now();
 
-  // 5.1 Xác minh chữ ký
   const recoveredSigner = ethers.verifyMessage(payloadString, signature);
   const isSigValid = recoveredSigner.toLowerCase() === studentWallet.address.toLowerCase();
 
-  // 5.2 Tái tạo Root Hash từ Disclosed Claims + Blinded Hashes
   const reconstructedHashes = sortedKeys.map(k => {
     if (disclosedKeys.includes(k)) {
       const item = presentedClaims[k];

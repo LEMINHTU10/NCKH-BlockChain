@@ -2,10 +2,8 @@
 
 pragma solidity ^0.8.20;
 
-
 contract DIDRegistry {
 
-    
     struct DIDDocument {
         string did;             
         address owner;          
@@ -16,26 +14,21 @@ contract DIDRegistry {
         bool isActive;          
     }
 
-    
     mapping(address => DIDDocument) private didDocuments;
     mapping(string => address) private didToAddress;
 
-    
     event DIDRegistered(address indexed owner, string did);
     event DIDUpdated(address indexed owner, string did);
     event DIDDeactivated(address indexed owner, string did);
 
-    
     modifier onlyOwner() {
         require(didDocuments[msg.sender].owner == msg.sender, "Khong phai chu so huu DID");
         _;
     }
 
-    
     function registerDID(string memory _publicKey, string memory _serviceEndpoint) public {
         require(!didDocuments[msg.sender].isActive, "DID da ton tai va dang hoat dong");
 
-        
         string memory newDid = string(abi.encodePacked("did:ethr:", toAsciiString(msg.sender)));
 
         DIDDocument memory newDoc = DIDDocument({
@@ -54,7 +47,6 @@ contract DIDRegistry {
         emit DIDRegistered(msg.sender, newDid);
     }
 
-    
     function updateDIDDocument(string memory _publicKey, string memory _serviceEndpoint) public onlyOwner {
         require(didDocuments[msg.sender].isActive, "DID da bi vo hieu hoa");
 
@@ -65,7 +57,6 @@ contract DIDRegistry {
         emit DIDUpdated(msg.sender, didDocuments[msg.sender].did);
     }
 
-    
     function deactivateDID() public onlyOwner {
         require(didDocuments[msg.sender].isActive, "DID da bi vo hieu hoa tu truoc");
         
@@ -75,12 +66,10 @@ contract DIDRegistry {
         emit DIDDeactivated(msg.sender, didDocuments[msg.sender].did);
     }
 
-    
     function resolveDID(address _owner) public view returns (DIDDocument memory) {
         return didDocuments[_owner];
     }
 
-    
     function toAsciiString(address x) internal pure returns (string memory) {
         bytes memory s = new bytes(40);
         for (uint i = 0; i < 20; i++) {

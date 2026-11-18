@@ -2,10 +2,8 @@
 
 pragma solidity ^0.8.20;
 
-
 contract CredentialRegistry {
 
-    
     struct Credential {
         bytes32 credentialHash;   
         address issuer;           
@@ -16,19 +14,14 @@ contract CredentialRegistry {
         bool    isRevoked;        
     }
 
-    
     mapping(address => bool) public authorizedIssuers;
 
-    
     mapping(bytes32 => Credential) private credentials;
 
-    
     mapping(address => bytes32[]) private holderCredentials;
 
-    
     address public owner;
 
-    
     event IssuerAuthorized(address indexed issuer);
     event IssuerRevoked(address indexed issuer);
     event CredentialIssued(
@@ -39,7 +32,6 @@ contract CredentialRegistry {
     );
     event CredentialRevoked(bytes32 indexed credentialHash, address indexed issuer);
 
-    
     modifier onlyOwner() {
         require(msg.sender == owner, "Chi owner moi thuc hien duoc");
         _;
@@ -50,31 +42,23 @@ contract CredentialRegistry {
         _;
     }
 
-    
     constructor() {
         owner = msg.sender;
         
         authorizedIssuers[msg.sender] = true;
     }
 
-    
-
-    
     function authorizeIssuer(address _issuer) external onlyOwner {
         require(_issuer != address(0), "Dia chi khong hop le");
         authorizedIssuers[_issuer] = true;
         emit IssuerAuthorized(_issuer);
     }
 
-    
     function revokeIssuerAuthorization(address _issuer) external onlyOwner {
         authorizedIssuers[_issuer] = false;
         emit IssuerRevoked(_issuer);
     }
 
-    
-
-    
     function issueCredential(
         address _holder,
         bytes32 _hash,
@@ -104,7 +88,6 @@ contract CredentialRegistry {
         emit CredentialIssued(_hash, msg.sender, _holder, _type);
     }
 
-    
     function revokeCredential(bytes32 _hash) external {
         Credential storage cred = credentials[_hash];
         require(cred.issuer != address(0), "VC khong ton tai");
@@ -115,9 +98,6 @@ contract CredentialRegistry {
         emit CredentialRevoked(_hash, msg.sender);
     }
 
-    
-
-    
     function verifyCredential(bytes32 _hash)
         external
         view
@@ -138,7 +118,6 @@ contract CredentialRegistry {
         return (true, "VC hop le");
     }
 
-    
     function getCredential(bytes32 _hash)
         external
         view
@@ -148,7 +127,6 @@ contract CredentialRegistry {
         return credentials[_hash];
     }
 
-    
     function getHolderCredentials(address _holder)
         external
         view
@@ -157,7 +135,6 @@ contract CredentialRegistry {
         return holderCredentials[_holder];
     }
 
-    
     function isRevoked(bytes32 _hash) external view returns (bool) {
         return credentials[_hash].isRevoked;
     }

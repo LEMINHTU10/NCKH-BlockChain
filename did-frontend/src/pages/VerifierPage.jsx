@@ -26,16 +26,14 @@ export default function VerifierPage({ account }) {
   const [vpJson, setVpJson] = useState('');
   const [verificationResult, setVerificationResult] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState('verify'); // 'verify' | 'audit'
+  const [activeTab, setActiveTab] = useState('verify'); 
 
-  // Image & File Upload State
   const [uploadedFileName, setUploadedFileName] = useState(null);
   const [uploadedImagePreview, setUploadedImagePreview] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
   const [scanError, setScanError] = useState(null);
   const fileInputRef = useRef(null);
 
-  // Audit Log State
   const [auditLog, setAuditLog] = useState([]);
   const [auditLoading, setAuditLoading] = useState(false);
 
@@ -52,9 +50,8 @@ export default function VerifierPage({ account }) {
     }
   }, [activeTab]);
 
-  // Quét mã QR từ ảnh với thuật toán đa lớp (Native BarcodeDetector + jsQR viền trắng Quiet-Zone, Đa tỷ lệ, Tăng tương phản)
   async function scanQrFromImage(img) {
-    // 1. Thử BarcodeDetector nguyên bản của trình duyệt (chuẩn xác cao, xử lý moiré & góc nghiêng tốt)
+    
     if (typeof window !== "undefined" && "BarcodeDetector" in window) {
       try {
         const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
@@ -78,7 +75,6 @@ export default function VerifierPage({ account }) {
         const ctx = canvas.getContext("2d", { willReadFrequently: true });
         if (!ctx) return null;
 
-        // Tạo viền trắng Quiet Zone (bắt buộc theo tiêu chuẩn QR code để thuật toán nhận diện được 3 mẫu căn góc)
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -98,15 +94,12 @@ export default function VerifierPage({ account }) {
       }
     };
 
-    // 1. Quét với kích thước gốc + lề trắng chuẩn 40px (giải quyết 95% ảnh chụp bị sát mép)
     let data = tryScan(naturalW, naturalH, 40, "attemptBoth");
     if (data) return data;
 
-    // 2. Quét không lề nếu ảnh gốc đã có viền trắng rộng
     data = tryScan(naturalW, naturalH, 0, "attemptBoth");
     if (data) return data;
 
-    // 3. Quét đa tỷ lệ (Multi-scale: 800px, 600px, 1000px, 400px, 1200px)
     const targetScales = [800, 600, 1000, 400, 1200];
     for (const targetW of targetScales) {
       if (Math.abs(naturalW - targetW) > 50) {
@@ -116,11 +109,9 @@ export default function VerifierPage({ account }) {
       }
     }
 
-    // 4. Quét tăng cường tương phản (xử lý màn hình bị lóa sáng hoặc chênh lệch độ tương phản)
     data = tryScan(Math.min(naturalW, 800), Math.round((naturalH / naturalW) * Math.min(naturalW, 800)), 40, "attemptBoth", 1.4);
     if (data) return data;
 
-    // 5. Cắt vùng trung tâm (Center crop nếu là ảnh chụp màn hình cả trang web)
     if (naturalW > 400 && naturalH > 300) {
       try {
         const cropCanvas = document.createElement("canvas");
@@ -144,13 +135,11 @@ export default function VerifierPage({ account }) {
     return null;
   }
 
-  // Xử lý tệp được tải lên (Ảnh chụp QR hoặc tệp JSON xuất trình)
   async function processUploadedFile(file) {
     if (!file) return;
     setScanError(null);
     setUploadedFileName(file.name);
 
-    // Hỗ trợ trường hợp người dùng nạp trực tiếp file JSON
     if (file.name.endsWith(".json") || file.type === "application/json") {
       setUploadedImagePreview(null);
       const reader = new FileReader();
@@ -163,7 +152,6 @@ export default function VerifierPage({ account }) {
       return;
     }
 
-    // Xử lý tệp hình ảnh
     const reader = new FileReader();
     reader.onload = (event) => {
       const dataUrl = event.target.result;
@@ -279,9 +267,7 @@ export default function VerifierPage({ account }) {
     if (!vpData.holderAddress && vpData.holder) vpData.holderAddress = vpData.holder;
 
     try {
-      // ─────────────────────────────────────────────────────────────
-      // BƯỚC 1: Schema & Payload Validation
-      // ─────────────────────────────────────────────────────────────
+
       setVerifySteps(steps => steps.map(s => s.id === 1 ? { ...s, status: 'loading' } : s));
       await new Promise(r => setTimeout(r, 400));
 
@@ -294,8 +280,6 @@ export default function VerifierPage({ account }) {
         throw new Error("Cấu trúc VP không hợp lệ: Thiếu các trường bắt buộc (holderAddress, vcHash, hoặc signature)!");
       }
 
-      // KIỂM TRA CHỐNG TÁCH RỜI CHỮ KÝ (SIGNATURE DECOUPLING DEFENSE):
-      // Nếu có chuỗi payloadToVerify riêng biệt, bắt buộc nó phải trùng khớp 100% với presentationPayload
       if (vpData.payloadToVerify && vpData.presentationPayload) {
         try {
           const parsedP = typeof vpData.payloadToVerify === "string" ? JSON.parse(vpData.payloadToVerify) : vpData.payloadToVerify;
@@ -309,13 +293,9 @@ export default function VerifierPage({ account }) {
 
       setVerifySteps(steps => steps.map(s => s.id === 1 ? { ...s, status: 'success' } : s));
 
-      // ─────────────────────────────────────────────────────────────
-      // BƯỚC 2: Holder Cryptographic Signature Verification
-      // ─────────────────────────────────────────────────────────────
       setVerifySteps(steps => steps.map(s => s.id === 2 ? { ...s, status: 'loading' } : s));
       await new Promise(r => setTimeout(r, 500));
 
-      // Xác thực chữ ký số: Ký trực tiếp trên cấu trúc presentationPayload thực tế đang xuất trình
       const messageToVerify = vpData.presentationPayload
         ? JSON.stringify(vpData.presentationPayload)
         : (vpData.payloadToVerify || vpData.p || JSON.stringify(payload));
@@ -377,9 +357,6 @@ export default function VerifierPage({ account }) {
       }
       setVerifySteps(steps => steps.map(s => s.id === 3 ? { ...s, status: 'success' } : s));
 
-      // ─────────────────────────────────────────────────────────────
-      // BƯỚC 4: Smart Contract On-chain Status & Revocation Check
-      // ─────────────────────────────────────────────────────────────
       setVerifySteps(steps => steps.map(s => s.id === 4 ? { ...s, status: 'loading' } : s));
       await new Promise(r => setTimeout(r, 500));
 
@@ -403,21 +380,18 @@ export default function VerifierPage({ account }) {
         throw new Error(`Văn bằng trên Blockchain không thuộc về Holder này (Chủ sở hữu on-chain: ${shortAddr(onChainCred.holder)} ≠ Người xuất trình: ${shortAddr(holderAddr)})!`);
       }
 
-      // Kiểm tra thời hạn sống của mã VP (Chống Replay Attack)
       const expTs = vpData.expirationTimestamp || vpData.presentationPayload?.expiresAt || vpData.exp;
       if (expTs && Date.now() > Number(expTs)) {
         const expTimeStr = new Date(Number(expTs)).toLocaleString('vi-VN');
         throw new Error(`MÃ XUẤT TRÌNH (VP) ĐÃ HẾT HẠN vào lúc ${expTimeStr}! Vui lòng yêu cầu sinh viên tạo lại mã mới để chống tấn công phát lại.`);
       }
 
-      // Lấy thông tin tổ chức phát hành
       const didContract = new ethers.Contract(CONTRACT_ADDRESSES.DID_REGISTRY, DID_REGISTRY_ABI, provider);
       let issuerDoc = null;
       try {
         issuerDoc = await didContract.resolveDID(onChainCred.issuer);
       } catch (e) {}
 
-      // Ghi Audit Log on-chain nếu Verifier có kết nối ví MetaMask
       try {
         const signer = await getSigner();
         if (signer) {
@@ -431,7 +405,6 @@ export default function VerifierPage({ account }) {
 
       setVerifySteps(steps => steps.map(s => s.id === 4 ? { ...s, status: 'success' } : s));
 
-      // Cập nhật kết quả thành công hoàn chỉnh
       setVerificationResult({
         isValid: true,
         data: {
@@ -460,7 +433,7 @@ export default function VerifierPage({ account }) {
         isValid: false,
         error: errMsg,
       });
-      // Đánh dấu bước đang loading bị lỗi
+      
       setVerifySteps(steps => steps.map(s => s.status === 'loading' ? { ...s, status: 'error' } : s));
     } finally {
       setLoading(false);
@@ -479,8 +452,7 @@ export default function VerifierPage({ account }) {
 
   return (
     <div className="w-full px-4 lg:px-8 py-6 flex flex-col gap-6">
-      
-      {/* Top Breadcrumbs & Actions */}
+
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white px-4 py-2.5 rounded-lg border border-border-ui shadow-sm text-xs">
         <div className="flex items-center gap-2 text-text-sub">
           <span>Hệ thống Thẩm định</span>
@@ -514,11 +486,9 @@ export default function VerifierPage({ account }) {
 
       {activeTab === 'verify' ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          
-          {/* LEFT COLUMN: Input, Camera Scanner & Verification Steps (5 / 12) */}
+
           <div className="lg:col-span-5 flex flex-col gap-6">
-            
-            {/* Input Card with QR Image / JSON Upload */}
+
             <div className="bg-white rounded-xl border border-border-ui shadow-sm overflow-hidden flex flex-col">
               <div className="px-5 py-4 border-b border-border-ui bg-surface-subtle flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -546,8 +516,7 @@ export default function VerifierPage({ account }) {
               </div>
 
               <div className="p-5 flex flex-col gap-4">
-                
-                {/* Upload Zone & Drag and Drop Area */}
+
                 {!uploadedImagePreview ? (
                   <div
                     onDragOver={handleDragOver}
@@ -645,7 +614,6 @@ export default function VerifierPage({ account }) {
               </div>
             </div>
 
-            {/* 4-Step Pipeline Status Card */}
             <div className="bg-white rounded-xl border border-border-ui shadow-sm p-5 space-y-4">
               <h3 className="font-bold text-sm text-text-main tracking-wide uppercase">Quy Trình Kiểm Tra 4 Bước</h3>
               <div className="flex flex-col gap-2.5">
@@ -662,7 +630,6 @@ export default function VerifierPage({ account }) {
             </div>
           </div>
 
-          {/* RIGHT COLUMN: Results Display (7 / 12) */}
           <div className="lg:col-span-7 flex flex-col gap-6">
             {!verificationResult && !loading && (
               <div className="h-full flex flex-col items-center justify-center border-2 border-dashed border-border-ui rounded-xl p-12 bg-white text-text-muted min-h-[420px]">
@@ -674,7 +641,6 @@ export default function VerifierPage({ account }) {
               </div>
             )}
 
-            {/* SUCCESS BANNER */}
             {verificationResult && verificationResult.isValid && (
               <div className="flex flex-col gap-5 animate-in fade-in zoom-in-95 duration-200">
                 <div className="relative overflow-hidden rounded-xl bg-emerald-50/90 border-2 border-emerald-500/70 p-6 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
@@ -695,8 +661,7 @@ export default function VerifierPage({ account }) {
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  
-                  {/* Card 1: Disclosed Attributes (Thông tin công khai) */}
+
                   <div className="bg-white rounded-xl p-5 border border-border-ui shadow-sm flex flex-col gap-4">
                     <div className="flex items-center justify-between border-b border-border-ui pb-3">
                       <div className="flex items-center gap-2">
@@ -736,7 +701,6 @@ export default function VerifierPage({ account }) {
                     </div>
                   </div>
 
-                  {/* Card 2: Cryptographic Data (Dữ liệu mật mã) */}
                   <div className="bg-white rounded-xl p-5 border border-border-ui shadow-sm flex flex-col gap-4">
                     <div className="flex items-center justify-between border-b border-border-ui pb-3">
                       <div className="flex items-center gap-2">
@@ -769,7 +733,6 @@ export default function VerifierPage({ account }) {
                         <span className="font-bold text-primary">{Object.keys(verificationResult.data.blindedHashes || {}).length} trường</span>
                       </div>
 
-                      {/* Display blinded attributes */}
                       {Object.keys(verificationResult.data.blindedHashes || {}).length > 0 && (
                         <div className="p-2.5 rounded-lg bg-slate-50 border border-border-ui flex flex-col gap-1">
                           <span className="text-[10px] font-bold uppercase text-text-muted">Mã băm cam kết (Blind Hashes):</span>
@@ -788,7 +751,6 @@ export default function VerifierPage({ account }) {
               </div>
             )}
 
-            {/* FAILURE BANNER */}
             {verificationResult && !verificationResult.isValid && (
               <div className="relative overflow-hidden rounded-xl bg-red-50 border-2 border-red-500/70 p-6 shadow-md flex flex-col items-center text-center gap-4 animate-in fade-in zoom-in-95 duration-200">
                 <div className="w-16 h-16 rounded-full bg-red-100 border border-red-300 flex items-center justify-center shadow-xs">
@@ -810,7 +772,7 @@ export default function VerifierPage({ account }) {
 
         </div>
       ) : (
-        /* AUDIT LOG TAB */
+        
         <div className="bg-white rounded-xl border border-border-ui shadow-sm p-6 flex flex-col gap-4">
           <div className="flex items-center justify-between pb-3 border-b border-border-ui">
             <div className="flex items-center gap-2">

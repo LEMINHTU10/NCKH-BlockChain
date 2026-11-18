@@ -4,9 +4,6 @@ import { ethers as EthersLib } from "ethers";
 
 const { ethers } = await hre.network.create();
 
-
-
-
 describe("CredentialRegistry", function () {
   let credRegistry: Awaited<ReturnType<typeof ethers.deployContract>>;
   let owner: Awaited<ReturnType<typeof ethers.getSigner>>;
@@ -14,7 +11,6 @@ describe("CredentialRegistry", function () {
   let holder: Awaited<ReturnType<typeof ethers.getSigner>>;
   let stranger: Awaited<ReturnType<typeof ethers.getSigner>>;
 
-  
   const SAMPLE_HASH: string = EthersLib.keccak256(
     EthersLib.toUtf8Bytes(
       JSON.stringify({
@@ -37,13 +33,9 @@ describe("CredentialRegistry", function () {
     credRegistry = await ethers.deployContract("CredentialRegistry");
     await credRegistry.waitForDeployment();
 
-    
     await credRegistry.connect(owner).authorizeIssuer(issuer.address);
   });
 
-  
-  
-  
   describe("Quan ly Issuer", function () {
     it("Owner co the cap quyen Issuer", async function () {
       const result = await credRegistry.authorizedIssuers(issuer.address);
@@ -70,9 +62,6 @@ describe("CredentialRegistry", function () {
     });
   });
 
-  
-  
-  
   describe("issueCredential", function () {
     it("Issuer co the phat hanh VC cho Holder", async function () {
       await credRegistry
@@ -104,8 +93,6 @@ describe("CredentialRegistry", function () {
       const receipt = await tx.wait();
       expect(receipt).to.not.be.null;
     });
-
-
 
     it("Khong the phat hanh VC voi hash da ton tai", async function () {
       await credRegistry
@@ -144,9 +131,6 @@ describe("CredentialRegistry", function () {
     });
   });
 
-  
-  
-  
   describe("revokeCredential", function () {
     beforeEach(async function () {
       await credRegistry
@@ -182,9 +166,6 @@ describe("CredentialRegistry", function () {
     });
   });
 
-  
-  
-  
   describe("verifyCredential", function () {
     it("VC hop le tra ve true", async function () {
       await credRegistry
@@ -215,14 +196,10 @@ describe("CredentialRegistry", function () {
     });
 
     it("VC het han tra ve false", async function () {
-      
-      
+
       const pastExpiry = 1n; 
       const hash2 = EthersLib.keccak256(EthersLib.toUtf8Bytes("expired_vc"));
 
-      
-      
-      
       await credRegistry
         .connect(issuer)
         .issueCredential(holder.address, hash2, SAMPLE_TYPE, NO_EXPIRY);

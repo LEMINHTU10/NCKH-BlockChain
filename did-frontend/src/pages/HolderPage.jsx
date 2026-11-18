@@ -21,7 +21,6 @@ export default function HolderPage({ account }) {
   const [vcLoading, setVcLoading] = useState(false);
   const [selectedCred, setSelectedCred] = useState(null);
 
-  // Selective Disclosure State
   const [disclosureOptions, setDisclosureOptions] = useState({
     studentName: true,
     studentId: true,
@@ -41,7 +40,6 @@ export default function HolderPage({ account }) {
   const [qrDataUrl, setQrDataUrl] = useState(null);
   const [vpLoading, setVpLoading] = useState(false);
 
-  // History & Import
   const [shareHistory, setShareHistory] = useState([]);
   const [importStatus, setImportStatus] = useState(null);
   const fileInputRef = useRef(null);
@@ -52,7 +50,6 @@ export default function HolderPage({ account }) {
       loadMyCredentials();
       loadShareHistory();
 
-      // Lắng nghe sự kiện thu hồi văn bằng (CredentialRevoked) trực tiếp từ Blockchain
       let credContract;
       try {
         const provider = getProvider();
@@ -71,7 +68,6 @@ export default function HolderPage({ account }) {
     }
   }, [account]);
 
-  // Tải thông tin DID
   async function loadHolderInfo() {
     setDidLoading(true);
     try {
@@ -86,7 +82,6 @@ export default function HolderPage({ account }) {
     }
   }
 
-  // Đăng ký DID cho Holder nếu chưa có
   async function handleRegisterDID() {
     setDidRegLoading(true);
     setDidStatus(null);
@@ -106,7 +101,6 @@ export default function HolderPage({ account }) {
     }
   }
 
-  // Tải danh sách bằng cấp của Holder từ Blockchain & LocalStorage
   async function loadMyCredentials() {
     setVcLoading(true);
     try {
@@ -117,7 +111,6 @@ export default function HolderPage({ account }) {
       const normalized = account.toLowerCase();
       const localVCs = JSON.parse(localStorage.getItem(`vcs_${normalized}`) || "[]");
 
-      // Hợp nhất danh sách hash từ blockchain và các tệp VC đã nạp cục bộ
       const allHashSet = new Set([
         ...hashes.map((h) => h.toLowerCase()),
         ...localVCs.map((v) => (v.vcHash || v.hash)?.toLowerCase()).filter(Boolean),
@@ -142,7 +135,6 @@ export default function HolderPage({ account }) {
             vcData = localItem.vc;
           }
 
-          // Nếu chưa tìm thấy trong ví cá nhân của Holder, tìm chéo trong các bản ghi cấp phát của Issuer trên máy này
           if (!vcData) {
             for (let i = 0; i < localStorage.length; i++) {
               const k = localStorage.key(i);
@@ -154,7 +146,7 @@ export default function HolderPage({ account }) {
                     if (found) {
                       vcData = found.vc || (found.vcJson ? JSON.parse(found.vcJson) : null);
                       if (vcData) {
-                        // Tự động đồng bộ vào ví của sinh viên này
+                        
                         localVCs.push({ vcJson: JSON.stringify(vcData), vcHash: hash, issuedAt: Date.now() });
                         localStorage.setItem(`vcs_${normalized}`, JSON.stringify(localVCs));
                         break;
@@ -197,7 +189,6 @@ export default function HolderPage({ account }) {
     }
   }
 
-  // Nhập file VC JSON từ máy tính (nếu nhận qua email/USB)
   function handleImportVcFile(e) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -252,9 +243,9 @@ export default function HolderPage({ account }) {
         classification: true,
         degreeType: true,
         graduationYear: true,
-        gpa: false, // Ẩn GPA
-        dateOfBirth: false, // Ẩn ngày sinh
-        nationalId: false, // Ẩn CCCD
+        gpa: false, 
+        dateOfBirth: false, 
+        nationalId: false, 
       });
     } else if (type === "minimal") {
       setDisclosureOptions({
@@ -275,7 +266,6 @@ export default function HolderPage({ account }) {
     setDisclosureOptions((prev) => ({ ...prev, [field]: !prev[field] }));
   }
 
-  // Tạo Verifiable Presentation (VP) có chữ ký mật mã chuẩn
   async function handleGenerateVP() {
     if (!selectedCred) return alert("Vui lòng chọn một văn bằng.");
 
@@ -284,7 +274,7 @@ export default function HolderPage({ account }) {
     setQrDataUrl(null);
 
     try {
-      // 1. KIỂM TRA TRẠNG THÁI ON-CHAIN TỨC THÌ TRỰC TIẾP TRÊN SMART CONTRACT
+      
       const provider = getProvider();
       const credContract = new ethers.Contract(
         CONTRACT_ADDRESSES.CREDENTIAL_REGISTRY,
@@ -300,7 +290,7 @@ export default function HolderPage({ account }) {
       }
 
       if (onchain.isRevoked) {
-        // Cập nhật ngay lập tức vào state của Holder để UI hiển thị badge ĐÃ THU HỒI
+        
         setSelectedCred(prev => prev ? ({ ...prev, isRevoked: true }) : prev);
         setMyCredentials(prev => prev.map(c => c.hash.toLowerCase() === selectedCred.hash.toLowerCase() ? { ...c, isRevoked: true } : c));
         setVpLoading(false);
@@ -314,7 +304,6 @@ export default function HolderPage({ account }) {
 
       const signer = await getSigner();
 
-      // Lấy thông tin credential mới nhất
       const currentCred = myCredentials.find(c => c.hash.toLowerCase() === selectedCred.hash.toLowerCase()) || selectedCred;
       let targetVc = currentCred.vcData;
       while (typeof targetVc === "string") {
@@ -335,7 +324,7 @@ export default function HolderPage({ account }) {
       let qrPayload;
 
       if (saltedClaims && Object.keys(saltedClaims).length > 0) {
-        // ── TRƯỜNG HỢP 1: CÓ MUỐI MẬT MÃ (ZKP MERKLE SELECTIVE DISCLOSURE) ──
+        
         const availableKeys = Object.keys(saltedClaims);
         const disclosedKeys = availableKeys.filter((k) => disclosureOptions[k]);
 
@@ -354,7 +343,6 @@ export default function HolderPage({ account }) {
           audience,
         });
 
-        // Gắn trực tiếp claims và blinded hashes vào presentationPayload được ký số
         const presentationPayload = {
           ...rawPayload,
           type: "SelectiveDisclosurePresentation",
@@ -387,7 +375,7 @@ export default function HolderPage({ account }) {
           p: messageToSign,
         };
       } else {
-        // ── TRƯỜNG HỢP 2: VĂN BẰNG ON-CHAIN CHUẨN W3C (STANDARD VP) ──
+        
         const rawClaims = targetVc?.credentialSubject || {};
         const cleanClaims = {};
         for (const [k, v] of Object.entries(rawClaims)) {
@@ -477,7 +465,6 @@ export default function HolderPage({ account }) {
         }
       }
 
-      // Lưu lịch sử trình ký
       saveShareHistory(selectedCred.hash, selectedCred.type, audience);
 
     } catch (err) {
@@ -505,7 +492,6 @@ export default function HolderPage({ account }) {
     } catch (e) {}
   }
 
-  // Tải ảnh QR Code về máy
   function downloadQrPng() {
     if (!qrDataUrl) return;
     const a = document.createElement("a");
@@ -514,7 +500,6 @@ export default function HolderPage({ account }) {
     a.click();
   }
 
-  // Tải file Verifiable Presentation (VP) JSON
   function downloadVpJson() {
     if (!vpPayload) return;
     const blob = new Blob([vpPayload], { type: "application/json" });
@@ -526,7 +511,6 @@ export default function HolderPage({ account }) {
     URL.revokeObjectURL(url);
   }
 
-  // Xuất file VC (.json) gốc
   function handleExportVcJson(cred) {
     const target = cred || selectedCred;
     if (!target || !target.vcData) {
@@ -546,8 +530,7 @@ export default function HolderPage({ account }) {
 
   return (
     <div className="w-full px-4 lg:px-8 py-6 flex flex-col gap-6">
-      
-      {/* Breadcrumbs */}
+
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white px-4 py-2.5 rounded-lg border border-border-ui shadow-sm text-xs">
         <div className="flex items-center gap-2 text-text-sub">
           <span>Hồ sơ sinh viên</span>
@@ -561,7 +544,6 @@ export default function HolderPage({ account }) {
         </div>
       </div>
 
-      {/* DID Notification if not registered */}
       {!didDoc && !didLoading && (
         <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
           <div className="flex items-start gap-3">
@@ -590,7 +572,6 @@ export default function HolderPage({ account }) {
         </div>
       )}
 
-      {/* Student Profile Card */}
       <section className="bg-white rounded-xl border border-border-ui shadow-sm overflow-hidden">
         <div className="px-5 py-3.5 border-b border-border-ui flex items-center justify-between bg-surface-subtle">
           <div className="flex items-center gap-2">
@@ -671,7 +652,6 @@ export default function HolderPage({ account }) {
         )}
       </section>
 
-      {/* Credentials Gallery & Selective Disclosure */}
       <section>
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
@@ -684,8 +664,7 @@ export default function HolderPage({ account }) {
         </div>
 
         <div className="grid lg:grid-cols-12 gap-6">
-          
-          {/* List of credentials (5/12) */}
+
           <div className="lg:col-span-5 flex flex-col gap-3 max-h-[640px] overflow-y-auto pr-1">
             {vcLoading ? (
               <div className="text-center py-12 text-text-muted text-xs bg-white rounded-xl border border-border-ui">
@@ -767,7 +746,6 @@ export default function HolderPage({ account }) {
               })
             )}
 
-            {/* Share History Mini Box */}
             {shareHistory.length > 0 && (
               <div className="p-3 bg-white rounded-xl border border-border-ui shadow-xs flex flex-col gap-2 mt-2">
                 <span className="text-xs font-bold text-text-main flex items-center gap-1">
@@ -786,12 +764,10 @@ export default function HolderPage({ account }) {
             )}
           </div>
 
-          {/* VP Generation Panel (7/12) */}
           <div className="lg:col-span-7">
             {selectedCred ? (
               <div className="bg-white rounded-xl border border-border-ui shadow-sm overflow-hidden flex flex-col h-full">
-                
-                {/* Panel Header */}
+
                 <div className="px-5 py-4 border-b border-border-ui bg-surface-subtle flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="material-symbols-outlined text-primary text-[20px]">tune</span>
@@ -805,8 +781,7 @@ export default function HolderPage({ account }) {
                 </div>
                 
                 <div className="p-5 flex flex-col gap-5 flex-1">
-                  
-                  {/* Warning if revoked */}
+
                   {selectedCred.isRevoked ? (
                     <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs leading-relaxed flex items-start gap-2.5">
                       <span className="material-symbols-outlined text-red-600 text-[20px] shrink-0">block</span>
@@ -816,7 +791,7 @@ export default function HolderPage({ account }) {
                     </div>
                   ) : (
                     <>
-                      {/* Notice if VC data is missing */}
+                      
                       {!selectedCred.vcData && (
                         <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5 shadow-xs">
                           <span className="material-symbols-outlined text-amber-600 text-[20px] shrink-0 mt-0.5">info</span>
@@ -840,7 +815,6 @@ export default function HolderPage({ account }) {
                         </div>
                       )}
 
-                      {/* Presets Bar */}
                       <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-50 border border-border-ui text-xs">
                         <span className="font-semibold text-text-sub">Cấu hình nhanh:</span>
                         <div className="flex items-center gap-1.5">
@@ -868,7 +842,6 @@ export default function HolderPage({ account }) {
                         </div>
                       </div>
 
-                      {/* Claims Checkbox Matrix */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         {[
                           { key: "studentName", label: "Họ và tên sinh viên" },
@@ -905,7 +878,6 @@ export default function HolderPage({ account }) {
                         ))}
                       </div>
 
-                      {/* TTL & Audience Controls */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border-ui text-xs">
                         <div className="flex flex-col gap-1">
                           <label className="font-bold text-text-sub uppercase text-[10px] tracking-wider">Thời hạn mã VP (Chống phát lại)</label>
@@ -931,7 +903,6 @@ export default function HolderPage({ account }) {
                         </div>
                       </div>
 
-                      {/* Generate Action Button */}
                       <button 
                         onClick={handleGenerateVP}
                         disabled={vpLoading}
@@ -941,7 +912,6 @@ export default function HolderPage({ account }) {
                         <span>{vpLoading ? "Đang Ký Mật Mã Bằng MetaMask..." : "Ký Số & Tạo Mã Xuất Trình (Generate VP)"}</span>
                       </button>
 
-                      {/* Display QR & JSON when generated */}
                       {qrDataUrl && (
                         <div className="p-4 rounded-xl bg-slate-50 border border-border-ui flex flex-col md:flex-row items-center gap-6 mt-2">
                           <div className="flex flex-col items-center gap-2 shrink-0">
