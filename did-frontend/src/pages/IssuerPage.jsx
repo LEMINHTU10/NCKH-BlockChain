@@ -9,7 +9,7 @@ export default function IssuerPage({ account }) {
   const [isAuthorized, setIsAuthorized] = useState(null);
   const [isContractOwner, setIsContractOwner] = useState(false);
   const [issuedList, setIssuedList] = useState([]);
-  const [issuedFilter, setIssuedFilter] = useState('all'); // 'all' | 'active' | 'revoked'
+  const [issuedFilter, setIssuedFilter] = useState('all'); 
   const [searchQuery, setSearchQuery] = useState('');
 
   // Đăng ký DID cho Issuer
@@ -61,7 +61,6 @@ export default function IssuerPage({ account }) {
   const [revokeLoading, setRevokeLoading] = useState(false);
   const [revokeStatus, setRevokeStatus] = useState(null);
 
-  // View Details Modal state
   const [viewingCred, setViewingCred] = useState(null);
 
   useEffect(() => {
@@ -95,8 +94,7 @@ export default function IssuerPage({ account }) {
     try {
       const runner = (await getSigner()) || getProvider();
       const credContract = new ethers.Contract(CONTRACT_ADDRESSES.CREDENTIAL_REGISTRY, CREDENTIAL_REGISTRY_ABI, runner);
-      
-      // 1. Lấy danh sách đã lưu ở LocalStorage của Issuer
+
       const savedKey = `issuer_issued_vcs_${account.toLowerCase()}`;
       const localSaved = JSON.parse(localStorage.getItem(savedKey) || "[]");
       const mapByHash = new Map();
@@ -105,7 +103,6 @@ export default function IssuerPage({ account }) {
         mapByHash.set(item.hash.toLowerCase(), item);
       }
 
-      // 2. Query sự kiện CredentialIssued trên Blockchain
       try {
         const filter = credContract.filters.CredentialIssued(null, account, null);
         const events = await credContract.queryFilter(filter, 0, 'latest');
@@ -124,7 +121,6 @@ export default function IssuerPage({ account }) {
         console.warn("Lỗi queryFilter CredentialIssued:", e);
       }
 
-      // 3. Đồng bộ trạng thái mới nhất trực tiếp trên Smart Contract
       const fullList = [];
       for (const [hashLower, item] of mapByHash.entries()) {
         try {
@@ -142,7 +138,6 @@ export default function IssuerPage({ account }) {
         }
       }
 
-      // Sắp xếp mới nhất lên đầu
       fullList.sort((a, b) => (b.issuedAt || 0) - (a.issuedAt || 0));
       setIssuedList(fullList);
     } catch (err) {
@@ -209,13 +204,11 @@ export default function IssuerPage({ account }) {
         msg: `Cấp phát văn bằng thành công!\nHash: ${rootHash}\nTx: ${tx.hash}`,
       });
 
-      // Lưu vào LocalStorage của sinh viên (Holder) để ví sinh viên nhận được file VC
       const normalizedHolder = studentDid.trim().toLowerCase();
       const existingHolder = JSON.parse(localStorage.getItem(`vcs_${normalizedHolder}`) || "[]");
       existingHolder.push({ vcJson: JSON.stringify(vc), vcHash: rootHash, issuedAt: Date.now() });
       localStorage.setItem(`vcs_${normalizedHolder}`, JSON.stringify(existingHolder));
 
-      // Lưu metadata vào LocalStorage của Issuer để hiển thị đầy đủ
       const savedKey = `issuer_issued_vcs_${account.toLowerCase()}`;
       const existingIssuer = JSON.parse(localStorage.getItem(savedKey) || "[]");
       existingIssuer.unshift({
@@ -233,7 +226,6 @@ export default function IssuerPage({ account }) {
       });
       localStorage.setItem(savedKey, JSON.stringify(existingIssuer));
 
-      // Reset form
       setStudentDid("");
       setStudentId("");
       setStudentName("");
@@ -254,7 +246,6 @@ export default function IssuerPage({ account }) {
     }
   }
 
-  // Tra cứu văn bằng theo ví sinh viên
   async function handleLookupHolder() {
     if (!lookupHolderAddr.trim() || !ethers.isAddress(lookupHolderAddr.trim())) {
       setLookupStatus({ type: 'error', msg: 'Địa chỉ ví sinh viên không hợp lệ (cần 0x + 40 ký tự hex).' });
@@ -295,7 +286,6 @@ export default function IssuerPage({ account }) {
     }
   }
 
-  // Thực hiện thu hồi văn bằng On-Chain
   async function handleConfirmRevoke() {
     if (!revokingCred?.hash) return;
     setRevokeLoading(true);
@@ -315,7 +305,6 @@ export default function IssuerPage({ account }) {
         msg: `Đã thu hồi thành công văn bằng trên blockchain!\nTx: ${tx.hash}`,
       });
 
-      // Cập nhật danh sách
       await loadCredentials();
       if (lookupHolderAddr) {
         await handleLookupHolder();
@@ -341,7 +330,6 @@ export default function IssuerPage({ account }) {
     }
   }
 
-  // Đăng ký DID cho Issuer
   async function handleRegisterDID() {
     setDidRegLoading(true);
     setDidRegStatus(null);
@@ -363,7 +351,6 @@ export default function IssuerPage({ account }) {
     }
   }
 
-  // Tra cứu DID Document (DID Resolver)
   async function handleResolveDID() {
     let target = resolveInput.trim();
     if (target.startsWith("did:ethr:")) target = target.replace("did:ethr:", "");
@@ -451,7 +438,6 @@ export default function IssuerPage({ account }) {
     URL.revokeObjectURL(url);
   }
 
-  // Lọc danh sách bằng đã cấp
   const filteredList = issuedList.filter((item) => {
     if (issuedFilter === 'active' && item.isRevoked) return false;
     if (issuedFilter === 'revoked' && !item.isRevoked) return false;
@@ -471,13 +457,11 @@ export default function IssuerPage({ account }) {
 
   return (
     <div className="w-full px-4 lg:px-8 py-6 flex flex-col gap-6">
-      
-      {/* Hero Banner Card */}
+
       <div className="relative overflow-hidden rounded-xl bg-white border border-border-ui shadow-sm p-6">
         <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-primary via-primary-light to-secondary"></div>
         <div className="relative z-10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
-          
-          {/* Left Banner */}
+
           <div className="flex-1 max-w-2xl">
             <div className="flex flex-wrap items-center gap-2 mb-2.5">
               <span className="px-2.5 py-0.5 rounded bg-blue-50 border border-blue-100 text-primary font-semibold text-xs uppercase tracking-wide">
@@ -493,7 +477,6 @@ export default function IssuerPage({ account }) {
             </p>
           </div>
 
-          {/* Right Mini Bento Telemetry */}
           <div className="grid grid-cols-3 gap-3 w-full lg:w-[480px] shrink-0">
             <div className="p-3 rounded-lg bg-surface-subtle border border-border-ui flex flex-col justify-between">
               <span className="text-[10px] font-semibold text-text-muted uppercase tracking-wider">Tổng Đã Cấp</span>
@@ -530,13 +513,10 @@ export default function IssuerPage({ account }) {
         </div>
       </div>
 
-      {/* 2-Column Bento Grid Content */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        
-        {/* LEFT COLUMN (7 / 12) */}
+
         <div className="lg:col-span-7 flex flex-col gap-6">
-          
-          {/* Card A: DID Organization Profile */}
+
           <div className="rounded-xl bg-white border border-border-ui p-6 shadow-sm">
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-border-ui">
               <div className="flex items-center gap-2">
@@ -586,7 +566,6 @@ export default function IssuerPage({ account }) {
               </div>
             </div>
 
-            {/* DID Registration Prompt for Issuer */}
             {!didDoc ? (
               <div className="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
                 <div className="flex items-center gap-2 text-amber-800">
@@ -623,7 +602,6 @@ export default function IssuerPage({ account }) {
             )}
           </div>
 
-          {/* Card B: Issue New Degree Form */}
           <div className="rounded-xl bg-white border border-border-ui p-6 shadow-sm flex flex-col gap-5">
             <div className="flex items-center justify-between pb-3 border-b border-border-ui">
               <div className="flex items-center gap-2">
@@ -818,7 +796,6 @@ export default function IssuerPage({ account }) {
             </form>
           </div>
 
-          {/* Card B2: Quick Lookup & Revocation by Student Wallet */}
           <div className="rounded-xl bg-white border border-border-ui p-6 shadow-sm flex flex-col gap-4">
             <div className="flex items-center justify-between pb-3 border-b border-border-ui">
               <div className="flex items-center gap-2">
@@ -903,7 +880,6 @@ export default function IssuerPage({ account }) {
             )}
           </div>
 
-          {/* Card B3: Tra Cứu DID Document On-Chain (DID Resolver) */}
           <div className="rounded-xl bg-white border border-border-ui p-6 shadow-sm flex flex-col gap-4">
             <div className="flex items-center justify-between pb-3 border-b border-border-ui">
               <div className="flex items-center gap-2">
@@ -981,7 +957,6 @@ export default function IssuerPage({ account }) {
             )}
           </div>
 
-          {/* Card B4: Quản Trị Hệ Thống: Cấp Phép Issuer (Dành cho Contract Owner) */}
           {isContractOwner && (
             <div className="rounded-xl bg-purple-50/40 border border-purple-200 p-6 shadow-sm flex flex-col gap-4">
               <div className="flex items-center justify-between pb-3 border-b border-purple-100">
@@ -1040,11 +1015,9 @@ export default function IssuerPage({ account }) {
           )}
         </div>
 
-        {/* RIGHT COLUMN (5 / 12) - Danh Sách Bằng Đã Cấp & Thao Tác Thu Hồi */}
         <div className="lg:col-span-5 flex flex-col gap-6">
           <div className="rounded-xl bg-white border border-border-ui p-5 shadow-sm flex flex-col gap-4">
-            
-            {/* Header */}
+
             <div className="flex items-center justify-between pb-2 border-b border-border-ui">
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-bold text-text-main">Danh Sách Bằng Đã Cấp</h2>
@@ -1061,7 +1034,6 @@ export default function IssuerPage({ account }) {
               </button>
             </div>
 
-            {/* Filter Tabs Pill */}
             <div className="flex items-center p-1 rounded-lg bg-surface-subtle border border-border-ui gap-1">
               <button 
                 onClick={() => setIssuedFilter('all')}
@@ -1089,7 +1061,6 @@ export default function IssuerPage({ account }) {
               </button>
             </div>
 
-            {/* Search Input */}
             <div className="relative">
               <input
                 type="text"
@@ -1105,8 +1076,7 @@ export default function IssuerPage({ account }) {
                 </button>
               )}
             </div>
-            
-            {/* Credentials List */}
+
             <div className="flex flex-col gap-2.5 max-h-[640px] overflow-y-auto pr-1">
               {filteredList.length === 0 ? (
                 <div className="text-center py-10 text-text-muted text-sm border-2 border-dashed border-border-ui rounded-xl flex flex-col items-center gap-2">
@@ -1162,7 +1132,6 @@ export default function IssuerPage({ account }) {
                         </div>
                       </div>
 
-                      {/* Action buttons */}
                       <div className="flex items-center gap-1 shrink-0">
                         <button 
                           onClick={() => setViewingCred(cred)}
@@ -1211,12 +1180,10 @@ export default function IssuerPage({ account }) {
 
       </div>
 
-      {/* MODAL 1: Xác Nhận Thu Hồi Văn Bằng (Revocation Confirmation Modal) */}
       {revokingCred && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs">
           <div className="relative w-full max-w-lg rounded-xl bg-white border border-red-200 p-6 shadow-2xl flex flex-col gap-4 animate-in fade-in zoom-in-95 duration-150">
-            
-            {/* Modal Header */}
+
             <div className="flex items-center justify-between pb-3 border-b border-red-100">
               <div className="flex items-center gap-2 text-red-600">
                 <span className="material-symbols-outlined text-[24px]">gpp_maybe</span>
@@ -1230,7 +1197,6 @@ export default function IssuerPage({ account }) {
               </button>
             </div>
 
-            {/* Warning Notice */}
             <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-800 flex items-start gap-2.5">
               <span className="material-symbols-outlined text-[20px] text-red-600 shrink-0 mt-0.5">warning</span>
               <p className="text-xs leading-relaxed">
@@ -1238,7 +1204,6 @@ export default function IssuerPage({ account }) {
               </p>
             </div>
 
-            {/* Target Credential Pill Card */}
             <div className="p-3 rounded-lg bg-surface-subtle border border-border-ui font-mono text-xs text-text-main flex flex-col gap-1.5">
               <div className="flex items-center justify-between text-text-muted text-[11px] font-semibold">
                 <span>HỒ SƠ VĂN BẰNG MỤC TIÊU</span>
@@ -1255,7 +1220,6 @@ export default function IssuerPage({ account }) {
               </div>
             </div>
 
-            {/* Reason Selection Form */}
             <div className="flex flex-col gap-1.5">
               <label className="text-xs font-bold text-text-sub uppercase tracking-wider">Lý Do Thu Hồi Văn Bằng</label>
               <select 
@@ -1272,7 +1236,6 @@ export default function IssuerPage({ account }) {
               </select>
             </div>
 
-            {/* Decision Notes */}
             <div className="flex flex-col gap-1.5">
               <label className="text-xs font-bold text-text-sub uppercase tracking-wider">Số Quyết Định / Ghi Chú Thu Hồi</label>
               <textarea 
@@ -1293,7 +1256,6 @@ export default function IssuerPage({ account }) {
               </div>
             )}
 
-            {/* Action Buttons */}
             <div className="flex items-center justify-end gap-2 pt-3 border-t border-border-ui">
               <button 
                 type="button" 
@@ -1317,7 +1279,6 @@ export default function IssuerPage({ account }) {
         </div>
       )}
 
-      {/* MODAL 2: Xem Chi Tiết Bằng Cấp (View Credential Details Modal) */}
       {viewingCred && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs">
           <div className="relative w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-xl bg-white border border-border-ui p-6 shadow-2xl flex flex-col gap-4 animate-in fade-in zoom-in-95 duration-150">
@@ -1337,7 +1298,6 @@ export default function IssuerPage({ account }) {
               </button>
             </div>
 
-            {/* Status Alert */}
             <div className={`p-3 rounded-lg flex items-center justify-between text-xs font-bold ${
               viewingCred.isRevoked ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
             }`}>
@@ -1348,7 +1308,6 @@ export default function IssuerPage({ account }) {
               <span className="font-mono text-[11px]">{formatTimestamp(viewingCred.issuedAt)}</span>
             </div>
 
-            {/* Info Grid */}
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div className="p-2.5 rounded bg-slate-50 border border-slate-100 flex flex-col gap-0.5">
                 <span className="text-[10px] text-text-muted uppercase font-semibold">Sinh Viên</span>
@@ -1376,7 +1335,6 @@ export default function IssuerPage({ account }) {
               </div>
             </div>
 
-            {/* Addresses */}
             <div className="flex flex-col gap-2 p-3 rounded-lg bg-surface-subtle border border-border-ui text-xs font-mono">
               <div>
                 <span className="text-text-muted text-[10px] uppercase font-bold block">Root Hash (Mã Băm Blockchain):</span>
@@ -1388,7 +1346,6 @@ export default function IssuerPage({ account }) {
               </div>
             </div>
 
-            {/* Actions */}
             <div className="flex items-center justify-between pt-3 border-t border-border-ui">
               {viewingCred.vc ? (
                 <button
@@ -1431,7 +1388,6 @@ export default function IssuerPage({ account }) {
         </div>
       )}
 
-      {/* MODAL 3: Đăng Ký DID Document Cho Issuer */}
       {showDidModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs">
           <div className="relative w-full max-w-md rounded-xl bg-white border border-border-ui p-6 shadow-2xl flex flex-col gap-4 animate-in fade-in zoom-in-95 duration-150">

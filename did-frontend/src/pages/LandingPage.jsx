@@ -4,8 +4,7 @@ export default function LandingPage({ onSelectRole }) {
       
       <div className="w-full max-w-4xl bg-white rounded-2xl shadow-sm border border-border-ui overflow-hidden flex flex-col md:flex-row relative">
         <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-primary via-primary-light to-secondary"></div>
-        
-        {/* Left Side: Brand & Info */}
+
         <div className="w-full md:w-5/12 bg-surface-subtle p-8 flex flex-col justify-center border-r border-border-ui relative overflow-hidden">
           <div className="absolute -left-20 -top-20 w-64 h-64 rounded-full bg-blue-100/50 blur-3xl pointer-events-none"></div>
           
@@ -28,12 +27,11 @@ export default function LandingPage({ onSelectRole }) {
           </div>
         </div>
 
-        {/* Right Side: Role Selection */}
         <div className="w-full md:w-7/12 p-8 bg-white flex flex-col justify-center">
           <h2 className="text-xl font-bold text-text-main mb-6">Chọn vai trò của bạn</h2>
           
           <div className="flex flex-col gap-4">
-            {/* Issuer Role */}
+            
             <button
               onClick={() => onSelectRole('/issuer')}
               className="group flex items-start text-left gap-4 p-4 rounded-xl border border-border-ui hover:border-primary-light hover:bg-primary-soft transition-all"
@@ -47,7 +45,6 @@ export default function LandingPage({ onSelectRole }) {
               </div>
             </button>
 
-            {/* Holder Role */}
             <button
               onClick={() => onSelectRole('/holder')}
               className="group flex items-start text-left gap-4 p-4 rounded-xl border border-border-ui hover:border-primary-light hover:bg-primary-soft transition-all"
@@ -61,7 +58,6 @@ export default function LandingPage({ onSelectRole }) {
               </div>
             </button>
 
-            {/* Verifier Role */}
             <button
               onClick={() => onSelectRole('/verifier')}
               className="group flex items-start text-left gap-4 p-4 rounded-xl border border-border-ui hover:border-primary-light hover:bg-primary-soft transition-all"

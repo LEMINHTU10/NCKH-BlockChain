@@ -7,14 +7,12 @@ import LandingPage from './pages/LandingPage';
 import { connectWallet, onAccountChange, shortAddr } from './utils/web3';
 import './index.css';
 
-// ── Route definitions ─────────────────────────────────────────
 const ROUTES = [
   { path: '/issuer', label: 'Quản lý Cấp Bằng', icon: 'verified_user' },
   { path: '/holder', label: 'Ví Văn Bằng Sinh Viên', icon: 'school' },
   { path: '/verifier', label: 'Tra Cứu Văn Bằng', icon: 'verified' },
 ];
 
-// ── Guard: redirect to / nếu chưa có ví (cho issuer/holder) ──
 function WalletGuard({ account, onConnect, isConnecting, children }) {
   const navigate = useNavigate();
   if (!account) {
@@ -47,15 +45,13 @@ function WalletGuard({ account, onConnect, isConnecting, children }) {
   return children;
 }
 
-// ── Navbar chung ────────────────────────────────────────────
 function AppNavbar({ account, onLogout, onConnect, isConnecting, sidebarOpen, onToggleSidebar }) {
   const navigate = useNavigate();
   
   return (
     <header className="fixed top-0 left-0 right-0 h-16 z-50 bg-surface border-b border-border-ui shadow-sm">
       <div className="h-16 w-full px-4 lg:px-6 flex items-center justify-between gap-4">
-        
-        {/* Left: Toggle Button + Logo & Brand */}
+
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -85,7 +81,6 @@ function AppNavbar({ account, onLogout, onConnect, isConnecting, sidebarOpen, on
           </div>
         </div>
 
-        {/* Right Actions */}
         <div className="flex items-center gap-2 sm:gap-4 shrink-0">
           <button onClick={() => navigate('/')} className="hidden xl:flex items-center gap-1.5 text-xs font-medium text-text-sub hover:text-primary transition-colors px-2 py-1">
             <span className="material-symbols-outlined text-[18px]">home</span>
@@ -119,7 +114,6 @@ function AppNavbar({ account, onLogout, onConnect, isConnecting, sidebarOpen, on
   );
 }
 
-// ── Sidebar chung với hiệu ứng trượt ────────────────────────
 function AppSidebar({ isOpen, onToggle }) {
   const location = useLocation();
   
@@ -166,7 +160,6 @@ function AppSidebar({ isOpen, onToggle }) {
   );
 }
 
-// ── App root ─────────────────────────────────────────────────
 export default function App() {
   const [account, setAccount] = useState(null);
   const [isConnecting, setIsConnecting] = useState(false);
@@ -224,7 +217,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-background font-sans text-text-main antialiased">
-      {/* Navbar ẩn ở Landing page (hoặc hiện tuỳ layout) */}
+      
       {!isHome && (
         <>
           <AppNavbar
@@ -246,7 +239,6 @@ export default function App() {
             />
           )}
 
-          {/* Nút mở nhanh thanh điều hướng nổi ở mép trái khi sidebar đang ẩn */}
           {!sidebarOpen && (
             <button
               type="button"
@@ -264,7 +256,7 @@ export default function App() {
 
       <main className={!isHome ? `${sidebarOpen ? 'lg:pl-64' : 'pl-0'} pt-16 w-full transition-[padding] duration-300 ease-in-out` : 'w-full'}>
         <Routes>
-          {/* Trang chủ */}
+          
           <Route
             path="/"
             element={
@@ -278,7 +270,6 @@ export default function App() {
             }
           />
 
-          {/* /issuer */}
           <Route
             path="/issuer"
             element={
@@ -292,7 +283,6 @@ export default function App() {
             }
           />
 
-          {/* /holder */}
           <Route
             path="/holder"
             element={
@@ -306,13 +296,11 @@ export default function App() {
             }
           />
 
-          {/* /verifier */}
           <Route
             path="/verifier"
             element={<VerifierPage account={account} />}
           />
 
-          {/* Fallback */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

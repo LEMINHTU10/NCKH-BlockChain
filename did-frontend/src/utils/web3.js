@@ -4,7 +4,6 @@ let provider = null;
 let signer = null;
 let account = null;
 
-
 export async function connectWallet() {
   if (!window.ethereum) {
     throw new Error("MetaMask chưa được cài đặt. Vui lòng cài MetaMask!");
@@ -14,7 +13,6 @@ export async function connectWallet() {
   signer = await provider.getSigner();
   account = await signer.getAddress();
 
-  
   const network = await provider.getNetwork();
   const allowed = import.meta.env.VITE_CHAIN_ID
     ? [BigInt(import.meta.env.VITE_CHAIN_ID)]
@@ -49,14 +47,13 @@ export async function getSigner() {
         return signer;
       }
     } catch (e) {
-      // Wallet not connected
+      
     }
   }
   return null;
 }
 
 export function getAccount()  { return account; }
-
 
 export function onAccountChange(callback) {
   if (window.ethereum) {
@@ -70,7 +67,6 @@ export function onAccountChange(callback) {
       }
     });
 
-    
     window.ethereum.on("accountsChanged", async (accounts) => {
       if (accounts.length > 0) {
         provider = new ethers.BrowserProvider(window.ethereum);
@@ -86,12 +82,10 @@ export function onAccountChange(callback) {
   }
 }
 
-
 export function shortAddr(addr) {
   if (!addr) return "";
   return `${addr.slice(0, 6)}...${addr.slice(-4)}`;
 }
-
 
 export function formatTimestamp(ts) {
   if (!ts || ts === 0n) return "Không giới hạn";

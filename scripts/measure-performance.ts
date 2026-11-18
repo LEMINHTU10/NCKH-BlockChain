@@ -8,8 +8,7 @@ async function main() {
   console.log("=========================================================\n");
 
   const [deployer, issuer, holder] = await ethers.getSigners();
-  
-  // 1. Deploy & Setup
+
   console.log("[1] Khởi tạo môi trường và Smart Contract...");
   const CredentialRegistry = await ethers.getContractFactory("CredentialRegistry");
   const credentialRegistry = await CredentialRegistry.deploy();
@@ -25,29 +24,25 @@ async function main() {
   let totalTime = 0;
   let minTime = Number.MAX_SAFE_INTEGER;
   let maxTime = 0;
-  
-  // Mảng lưu chi tiết (có thể dùng để in ra nếu cần, nhưng ta chỉ in tóm tắt)
+
   const latencies: number[] = [];
 
-  // Chuẩn bị sẵn dữ liệu tĩnh
   const credentialType = "UniversityDegree";
-  const expiresAt = Math.floor(Date.now() / 1000) + 365 * 24 * 60 * 60; // 1 năm
+  const expiresAt = Math.floor(Date.now() / 1000) + 365 * 24 * 60 * 60; 
 
   for (let i = 0; i < NUM_TRANSACTIONS; i++) {
-    // Tạo hash khác nhau cho mỗi chứng chỉ để tránh trùng lặp nếu có check
+    
     const credentialHash = ethers.id(`BangTotNghiep_${i}`);
     
     const startTime = performance.now();
-    
-    // Thực hiện giao dịch
+
     const tx = await credentialRegistry.connect(issuer).issueCredential(
       holder.address,
       credentialHash,
       credentialType,
       expiresAt
     );
-    
-    // Đợi giao dịch được confirm (đóng block)
+
     await tx.wait();
     
     const endTime = performance.now();
@@ -58,8 +53,7 @@ async function main() {
     
     if (latencyMs < minTime) minTime = latencyMs;
     if (latencyMs > maxTime) maxTime = latencyMs;
-    
-    // In tiến độ (progress bar đơn giản)
+
     if ((i + 1) % 10 === 0) {
       process.stdout.write(`    Đã chạy ${i + 1}/${NUM_TRANSACTIONS} giao dịch...\n`);
     }

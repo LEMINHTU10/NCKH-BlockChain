@@ -4,9 +4,6 @@ import { ethers as EthersLib } from "ethers";
 
 const { ethers } = await hre.network.create();
 
-
-
-
 describe("IdentityVerifier", function () {
   let didRegistry: Awaited<ReturnType<typeof ethers.deployContract>>;
   let credRegistry: Awaited<ReturnType<typeof ethers.deployContract>>;
@@ -23,9 +20,6 @@ describe("IdentityVerifier", function () {
   );
   const CRED_TYPE = "BachelorDegree";
 
-  
-  
-  
   beforeEach(async function () {
     const signers = await ethers.getSigners();
     owner    = signers[0];
@@ -34,28 +28,21 @@ describe("IdentityVerifier", function () {
     verifier = signers[3];
     stranger = signers[4];
 
-    
     didRegistry = await ethers.deployContract("DIDRegistry");
     await didRegistry.waitForDeployment();
 
-    
     credRegistry = await ethers.deployContract("CredentialRegistry");
     await credRegistry.waitForDeployment();
 
-    
     identityVerifier = await ethers.deployContract("IdentityVerifier", [
       await didRegistry.getAddress(),
       await credRegistry.getAddress(),
     ]);
     await identityVerifier.waitForDeployment();
 
-    
     await credRegistry.connect(owner).authorizeIssuer(issuer.address);
   });
 
-  
-  
-  
   describe("Constructor", function () {
     it("Luu dung dia chi DIDRegistry va CredentialRegistry", async function () {
       const didAddr  = await identityVerifier.didRegistry();
@@ -84,9 +71,6 @@ describe("IdentityVerifier", function () {
     });
   });
 
-  
-  
-  
   describe("verifyIdentity - Happy Path", function () {
     beforeEach(async function () {
       
@@ -94,7 +78,6 @@ describe("IdentityVerifier", function () {
         .connect(holder)
         .registerDID("pubkey_holder", "https://holder.service.io");
 
-      
       await credRegistry
         .connect(issuer)
         .issueCredential(holder.address, SAMPLE_HASH, CRED_TYPE, 0n);
@@ -132,9 +115,6 @@ describe("IdentityVerifier", function () {
     });
   });
 
-  
-  
-  
   describe("verifyIdentity - Failure Cases", function () {
     it("That bai khi Holder chua dang ky DID", async function () {
       
@@ -156,7 +136,6 @@ describe("IdentityVerifier", function () {
         .connect(issuer)
         .issueCredential(holder.address, SAMPLE_HASH, CRED_TYPE, 0n);
 
-      
       await didRegistry.connect(holder).deactivateDID();
 
       const [valid, reason] = await identityVerifier
@@ -198,13 +177,11 @@ describe("IdentityVerifier", function () {
       
       await didRegistry.connect(holder).registerDID("pk_holder", "svc_holder");
 
-      
       await didRegistry.connect(stranger).registerDID("pk_stranger", "svc_stranger");
       await credRegistry
         .connect(issuer)
         .issueCredential(stranger.address, SAMPLE_HASH, CRED_TYPE, 0n);
 
-      
       const [valid, reason] = await identityVerifier
         .connect(verifier)
         .verifyIdentity.staticCall(holder.address, SAMPLE_HASH);
@@ -214,9 +191,6 @@ describe("IdentityVerifier", function () {
     });
   });
 
-  
-  
-  
   describe("checkRevocation", function () {
     it("Tra ve false khi VC chua bi thu hoi", async function () {
       await credRegistry
@@ -238,9 +212,6 @@ describe("IdentityVerifier", function () {
     });
   });
 
-  
-  
-  
   describe("Audit Log", function () {
     it("Audit log trong ban dau", async function () {
       const count = await identityVerifier.getAuditLogCount();
@@ -253,12 +224,10 @@ describe("IdentityVerifier", function () {
         .connect(issuer)
         .issueCredential(holder.address, SAMPLE_HASH, CRED_TYPE, 0n);
 
-      
       await identityVerifier
         .connect(verifier)
         .verifyIdentity(holder.address, SAMPLE_HASH);
 
-      
       const fakeHash = EthersLib.keccak256(EthersLib.toUtf8Bytes("fake"));
       await identityVerifier
         .connect(verifier)

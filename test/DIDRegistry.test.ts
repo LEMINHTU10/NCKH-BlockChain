@@ -1,22 +1,15 @@
 import { expect } from "chai";
 import hre from "hardhat";
 
-
 const { ethers } = await hre.network.create();
 
-
-
-
 describe("DIDRegistry", function () {
-  
-  
-  
+
   let didRegistry: Awaited<ReturnType<typeof ethers.deployContract>>;
   let issuer: Awaited<ReturnType<typeof ethers.getSigner>>;
   let holder: Awaited<ReturnType<typeof ethers.getSigner>>;
   let verifier: Awaited<ReturnType<typeof ethers.getSigner>>;
 
-  
   beforeEach(async function () {
     const signers = await ethers.getSigners();
     issuer   = signers[0];
@@ -27,9 +20,6 @@ describe("DIDRegistry", function () {
     await didRegistry.waitForDeployment();
   });
 
-  
-  
-  
   describe("registerDID", function () {
     it("Holder co the dang ky DID moi", async function () {
       await didRegistry
@@ -50,7 +40,6 @@ describe("DIDRegistry", function () {
         .connect(holder)
         .registerDID("pubkey_xyz", "https://svc.io");
 
-      
       await expect(tx).to.emit(didRegistry, "DIDRegistered");
     });
 
@@ -77,9 +66,6 @@ describe("DIDRegistry", function () {
     });
   });
 
-  
-  
-  
   describe("updateDIDDocument", function () {
     beforeEach(async function () {
       
@@ -109,9 +95,6 @@ describe("DIDRegistry", function () {
     });
   });
 
-  
-  
-  
   describe("deactivateDID", function () {
     beforeEach(async function () {
       await didRegistry.connect(holder).registerDID("pk_active", "svc_active");
@@ -143,9 +126,6 @@ describe("DIDRegistry", function () {
     });
   });
 
-  
-  
-  
   describe("resolveDID", function () {
     it("Tra cuu DID Document cua nguoi chua dang ky tra ve trang thai inactive", async function () {
       const doc = await didRegistry.resolveDID(verifier.address);
