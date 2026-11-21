@@ -4,7 +4,11 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev": "npm --prefix did-frontend run dev",
+    "build": "npm --prefix did-frontend run build",
+    "install:all": "npm install && npm --prefix did-frontend install",
+    "deploy:local": "npx hardhat run scripts/deploy.ts --network ganache",
+    "test": "npx hardhat test"
   },
   "keywords": [],
   "author": "",
