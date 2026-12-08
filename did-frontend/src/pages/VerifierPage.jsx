@@ -8,7 +8,41 @@ import {
   DID_REGISTRY_ABI,
   IDENTITY_VERIFIER_ABI,
 } from '../utils/contracts';
-import { verifySelectiveDisclosure } from '../utils/selectiveDisclosure';
+import { verifySelectiveDisclosure, verifyIssuerProof } from '../utils/selectiveDisclosure';
+
+const USED_NONCES_STORAGE_KEY = 'verifier_used_nonces_v1';
+
+function loadUsedNonces() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(USED_NONCES_STORAGE_KEY) || '{}');
+    const now = Date.now();
+    const cleaned = {};
+    for (const [nonce, meta] of Object.entries(raw)) {
+      const keepUntil = Math.max(Number(meta?.expiresAt || 0), Number(meta?.usedAt || 0) + 24 * 60 * 60 * 1000);
+      if (keepUntil > now) {
+        cleaned[nonce] = meta;
+      }
+    }
+    if (Object.keys(cleaned).length !== Object.keys(raw).length) {
+      localStorage.setItem(USED_NONCES_STORAGE_KEY, JSON.stringify(cleaned));
+    }
+    return cleaned;
+  } catch (e) {
+    return {};
+  }
+}
+
+function markNonceAsUsed(nonce, meta) {
+  if (!nonce) return;
+  const current = loadUsedNonces();
+  current[nonce] = {
+    usedAt: Date.now(),
+    expiresAt: meta.expiresAt || Date.now() + 24 * 60 * 60 * 1000,
+    holder: meta.holder || '',
+    audience: meta.audience || 'PUBLIC_VERIFIER',
+  };
+  localStorage.setItem(USED_NONCES_STORAGE_KEY, JSON.stringify(current));
+}
 
 const FIELD_LABELS = {
   studentName: "Họ và tên sinh viên",
@@ -37,11 +71,15 @@ export default function VerifierPage({ account }) {
   const [auditLog, setAuditLog] = useState([]);
   const [auditLoading, setAuditLoading] = useState(false);
 
+  const [verifierAudience, setVerifierAudience] = useState('PUBLIC_VERIFIER');
+  const [recordAuditOnChain, setRecordAuditOnChain] = useState(false);
+  const [usedNonceCount, setUsedNonceCount] = useState(() => Object.keys(loadUsedNonces()).length);
+
   const [verifySteps, setVerifySteps] = useState([
-    { id: 1, title: 'Schema & Payload Validation', desc: 'Kiểm tra cấu trúc JSON-LD và trường bắt buộc', status: 'idle' },
-    { id: 2, title: 'Holder Cryptographic Signature', desc: 'Xác minh chữ ký số mật mã EIP-191 của sinh viên', status: 'idle' },
-    { id: 3, title: 'ZKP Merkle Root Hash Integrity', desc: 'Kiểm tra tính toán học cam kết băm ZKP & Root Hash', status: 'idle' },
-    { id: 4, title: 'Smart Contract On-chain Status', desc: 'Kiểm tra trạng thái thu hồi (Revocation) trên Blockchain', status: 'idle' },
+    { id: 1, title: 'Schema, TTL, Nonce & Audience', desc: 'Kiểm tra cấu trúc W3C VC 2.0, hạn TTL, chống trùng Nonce và đối chiếu Audience', status: 'idle' },
+    { id: 2, title: 'Holder & Issuer Signatures', desc: 'Xác minh chữ ký số mật mã EIP-191 của Sinh viên và Nhà trường', status: 'idle' },
+    { id: 3, title: 'Binary Merkle Tree Integrity', desc: 'Tái lập cây Merkle nhị phân từ thuộc tính công khai và mã băm mù', status: 'idle' },
+    { id: 4, title: 'Smart Contract On-chain Status', desc: 'Kiểm tra tồn tại, trạng thái thu hồi (Revocation) và đối chiếu Issuer (0 gas)', status: 'idle' },
   ]);
 
   useEffect(() => {
@@ -205,7 +243,11 @@ export default function VerifierPage({ account }) {
     setScanError(null);
   }
 
-  // Tải Lịch sử Thẩm định On-Chain (Audit Log)
+  function handleClearUsedNonces() {
+    localStorage.removeItem(USED_NONCES_STORAGE_KEY);
+    setUsedNonceCount(0);
+  }
+
   async function loadAuditLog() {
     setAuditLoading(true);
     try {
@@ -275,6 +317,9 @@ export default function VerifierPage({ account }) {
       const vcHash = vpData.vcHash || payload.vcHash;
       const holderAddr = vpData.holderAddress || vpData.holder || payload.holder;
       const signature = vpData.signature || vpData.sig || vpData.proof?.proofValue;
+      const vpNonce = payload.nonce || vpData.nonce || null;
+      const vpAudience = (payload.audience || vpData.audience || 'PUBLIC_VERIFIER').trim();
+      const expTs = payload.expiresAt || vpData.expirationTimestamp || vpData.exp;
 
       if (!holderAddr || !vcHash || !signature) {
         throw new Error("Cấu trúc VP không hợp lệ: Thiếu các trường bắt buộc (holderAddress, vcHash, hoặc signature)!");
@@ -288,6 +333,31 @@ export default function VerifierPage({ account }) {
           }
         } catch (mismatchErr) {
           throw new Error("Phát hiện giả mạo dữ liệu: " + (mismatchErr.message || "Cam kết chữ ký không khớp với dữ liệu xuất trình!"));
+        }
+      }
+
+      if (expTs && Date.now() > Number(expTs)) {
+        const expTimeStr = new Date(Number(expTs)).toLocaleString('vi-VN');
+        throw new Error(`MÃ XUẤT TRÌNH (VP) ĐÃ HẾT HẠN vào lúc ${expTimeStr}! Vui lòng yêu cầu sinh viên tạo lại mã mới để chống tấn công phát lại.`);
+      }
+
+      const expectedAud = (verifierAudience || 'PUBLIC_VERIFIER').trim();
+      if (
+        vpAudience.toUpperCase() !== 'PUBLIC_VERIFIER' &&
+        vpAudience.toLowerCase() !== expectedAud.toLowerCase()
+      ) {
+        throw new Error(
+          `SAI ĐỐI TƯỢNG NHẬN (AUDIENCE MISMATCH): Mã VP này được sinh viên khóa riêng cho đơn vị "${vpAudience}", không khớp với đơn vị đang xác minh ("${expectedAud}")! Ngăn chặn hành vi lấy mã QR từ đơn vị khác đem nộp lại.`
+        );
+      }
+
+      if (vpNonce) {
+        const usedNonces = loadUsedNonces();
+        if (usedNonces[vpNonce]) {
+          const usedTimeStr = new Date(usedNonces[vpNonce].usedAt).toLocaleString('vi-VN');
+          throw new Error(
+            `PHÁT HIỆN TẤN CÔNG PHÁT LẠI (REPLAY ATTACK - SEC-06): Nonce "${vpNonce.slice(0, 14)}..." đã được sử dụng lúc ${usedTimeStr}! Mỗi mã xuất trình VP chỉ có giá trị sử dụng một lần duy nhất (One-Time Use) dù vẫn còn trong thời hạn TTL.`
+          );
         }
       }
 
@@ -307,27 +377,33 @@ export default function VerifierPage({ account }) {
         throw new Error("Chữ ký số mật mã không hợp lệ hoặc chuỗi chữ ký đã bị chỉnh sửa/sai lệch ký tự (Signature corrupted: " + (sigErr.reason || sigErr.message) + ")!");
       }
 
-      // So khớp người ký với địa chỉ Holder
       if (recoveredAddr.toLowerCase() !== holderAddr.toLowerCase()) {
         throw new Error(
           `Chữ ký số không khớp với Holder! (Địa chỉ giải mã: ${shortAddr(recoveredAddr)} ≠ Chủ sở hữu: ${shortAddr(holderAddr)}). ` +
           `Dữ liệu xuất trình đã bị can thiệp hoặc giả mạo (bất kỳ thay đổi nào dù chỉ 1 ký tự cũng làm sai lệch chữ ký)!`
         );
       }
+
+      const issuerProof = payload.issuerProof || vpData.issuerProof || null;
+      let issuerSigCheck = { isValid: false, recoveredIssuer: null, present: false };
+      if (issuerProof) {
+        const check = verifyIssuerProof(issuerProof, vcHash);
+        if (!check.isValid) {
+          throw new Error(`CHỮ KÝ SỐ NHÀ TRƯỜNG (ISSUER SIGNATURE) KHÔNG HỢP LỆ: ${check.error}`);
+        }
+        issuerSigCheck = { ...check, present: true };
+      }
+
       setVerifySteps(steps => steps.map(s => s.id === 2 ? { ...s, status: 'success' } : s));
 
-      // ─────────────────────────────────────────────────────────────
-      // BƯỚC 3: ZKP Merkle Root Hash Integrity Verification
-      // ─────────────────────────────────────────────────────────────
       setVerifySteps(steps => steps.map(s => s.id === 3 ? { ...s, status: 'loading' } : s));
       await new Promise(r => setTimeout(r, 600));
 
-      // Dữ liệu thuộc tính hiển thị và thẩm định BẮT BUỘC phải lấy từ chính presentationPayload đã được ký
       const rawDisclosed = payload.presentedClaims || payload.claims || vpData.presentedClaims || vpData.disclosed || {};
       const blindedHashes = payload.blindedHashes || vpData.blindedHashes || vpData.blinded || {};
       const allKeys = payload.allKeys || vpData.allKeys || vpData.keys || [];
+      const merkleProofs = vpData.merkleProofs || payload.merkleProofs || null;
 
-      // Chuẩn hóa claims công khai
       const normalizedDisclosed = {};
       for (const [k, v] of Object.entries(rawDisclosed)) {
         normalizedDisclosed[k] = (typeof v === 'object' && v !== null && 'value' in v)
@@ -337,23 +413,29 @@ export default function VerifierPage({ account }) {
 
       const totalKeys = allKeys.length > 0 ? allKeys : Object.keys({ ...normalizedDisclosed, ...blindedHashes }).sort();
 
-      // Xác thực Merkle Root Hash nếu là xuất trình ZKP Selective Disclosure (có muối hoặc blinded hashes)
-      const isZkpSelective = !vpData.isStandardVp && (
+      const isMerkleSelective = !vpData.isStandardVp && (
         Object.keys(blindedHashes).length > 0 ||
         Object.values(normalizedDisclosed).some(x => x.salt && typeof x.salt === "string" && x.salt.trim().length > 0)
       );
 
-      if (isZkpSelective) {
+      let merkleMeta = null;
+      if (isMerkleSelective) {
         const selectiveData = {
           presentedClaims: normalizedDisclosed,
           blindedHashes,
+          merkleProofs,
           allKeys: totalKeys,
           vcHash,
         };
         const selectiveCheck = verifySelectiveDisclosure(selectiveData);
         if (!selectiveCheck.isValid) {
-          throw new Error("Phát hiện giả mạo dữ liệu: Thuộc tính công khai hoặc muối mật mã (Salt) đã bị chỉnh sửa! Mã băm cam kết không khớp với Root Hash trên Blockchain!");
+          throw new Error("Phát hiện giả mạo dữ liệu: Thuộc tính công khai hoặc muối mật mã (Salt) đã bị chỉnh sửa! Binary Merkle Root tính lại không khớp với Root Hash trên Blockchain!");
         }
+        merkleMeta = {
+          treeDepth: selectiveCheck.treeDepth,
+          leafCount: selectiveCheck.leafCount,
+          verifiedProofsCount: selectiveCheck.verifiedProofsCount,
+        };
       }
       setVerifySteps(steps => steps.map(s => s.id === 3 ? { ...s, status: 'success' } : s));
 
@@ -380,10 +462,8 @@ export default function VerifierPage({ account }) {
         throw new Error(`Văn bằng trên Blockchain không thuộc về Holder này (Chủ sở hữu on-chain: ${shortAddr(onChainCred.holder)} ≠ Người xuất trình: ${shortAddr(holderAddr)})!`);
       }
 
-      const expTs = vpData.expirationTimestamp || vpData.presentationPayload?.expiresAt || vpData.exp;
-      if (expTs && Date.now() > Number(expTs)) {
-        const expTimeStr = new Date(Number(expTs)).toLocaleString('vi-VN');
-        throw new Error(`MÃ XUẤT TRÌNH (VP) ĐÃ HẾT HẠN vào lúc ${expTimeStr}! Vui lòng yêu cầu sinh viên tạo lại mã mới để chống tấn công phát lại.`);
+      if (issuerSigCheck.present && issuerSigCheck.recoveredIssuer.toLowerCase() !== onChainCred.issuer.toLowerCase()) {
+        throw new Error(`Địa chỉ ký số Issuer trong VC (${shortAddr(issuerSigCheck.recoveredIssuer)}) không khớp với đơn vị cấp phát trên Blockchain (${shortAddr(onChainCred.issuer)})!`);
       }
 
       const didContract = new ethers.Contract(CONTRACT_ADDRESSES.DID_REGISTRY, DID_REGISTRY_ABI, provider);
@@ -392,15 +472,28 @@ export default function VerifierPage({ account }) {
         issuerDoc = await didContract.resolveDID(onChainCred.issuer);
       } catch (e) {}
 
-      try {
-        const signer = await getSigner();
-        if (signer) {
-          const ivContract = new ethers.Contract(CONTRACT_ADDRESSES.IDENTITY_VERIFIER, IDENTITY_VERIFIER_ABI, signer);
-          const tx = await ivContract.verifyIdentity(holderAddr, vcHash);
-          await tx.wait();
+      let auditRecorded = false;
+      if (recordAuditOnChain) {
+        try {
+          const signer = await getSigner();
+          if (signer) {
+            const ivContract = new ethers.Contract(CONTRACT_ADDRESSES.IDENTITY_VERIFIER, IDENTITY_VERIFIER_ABI, signer);
+            const tx = await ivContract.verifyIdentity(holderAddr, vcHash);
+            await tx.wait();
+            auditRecorded = true;
+          }
+        } catch (auditErr) {
+          console.warn("Ghi Audit Log bỏ qua:", auditErr?.message);
         }
-      } catch (auditErr) {
-        console.warn("Ghi Audit Log bỏ qua:", auditErr?.message);
+      }
+
+      if (vpNonce) {
+        markNonceAsUsed(vpNonce, {
+          expiresAt: expTs ? Number(expTs) : undefined,
+          holder: holderAddr,
+          audience: vpAudience,
+        });
+        setUsedNonceCount(Object.keys(loadUsedNonces()).length);
       }
 
       setVerifySteps(steps => steps.map(s => s.id === 4 ? { ...s, status: 'success' } : s));
@@ -414,7 +507,11 @@ export default function VerifierPage({ account }) {
           presentedClaims: normalizedDisclosed,
           blindedHashes,
           allKeys: totalKeys,
-          audience: vpData.audience || vpData.presentationPayload?.audience || "PUBLIC_VERIFIER",
+          audience: vpAudience,
+          nonce: vpNonce,
+          merkleMeta,
+          issuerSigCheck,
+          auditRecorded,
         },
         onChain: {
           issuer: onChainCred.issuer,
@@ -479,7 +576,7 @@ export default function VerifierPage({ account }) {
             </button>
           </div>
           <span className="text-emerald-700 font-mono text-[11px] font-semibold bg-emerald-50 border border-emerald-200 px-2 py-1 rounded">
-            ZKP Merkle Claims Verified
+            Salted Binary Merkle & Anti-Replay
           </span>
         </div>
       </div>
@@ -516,6 +613,42 @@ export default function VerifierPage({ account }) {
               </div>
 
               <div className="p-5 flex flex-col gap-4">
+
+                <div className="p-3 rounded-lg bg-slate-50 border border-border-ui flex flex-col gap-2.5 text-xs">
+                  <div className="flex flex-col gap-1">
+                    <label className="font-bold text-text-sub uppercase text-[10px] tracking-wider">
+                      Định danh đơn vị xác minh (Verifier Audience)
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={verifierAudience}
+                        onChange={(e) => setVerifierAudience(e.target.value)}
+                        placeholder="VD: FPT_SOFTWARE hoặc PUBLIC_VERIFIER"
+                        className="flex-1 bg-white border border-border-ui text-text-main text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-primary-light font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleClearUsedNonces}
+                        className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-border-ui text-text-sub text-[11px] font-semibold shrink-0 cursor-pointer"
+                        title="Xóa danh sách Nonce đã dùng để thử nghiệm lại"
+                      >
+                        Nonce đã dùng: {usedNonceCount} (Reset)
+                      </button>
+                    </div>
+                  </div>
+                  <label className="flex items-start gap-2 cursor-pointer select-none text-[11px] text-text-sub">
+                    <input
+                      type="checkbox"
+                      checked={recordAuditOnChain}
+                      onChange={(e) => setRecordAuditOnChain(e.target.checked)}
+                      className="mt-0.5 rounded border-border-ui text-primary focus:ring-primary"
+                    />
+                    <span>
+                      Ghi Audit Log lên Blockchain (mặc định <b>tắt</b> để chỉ đọc 0 gas và không lưu địa chỉ ví sinh viên lên chuỗi theo Luật 91/2025/QH15)
+                    </span>
+                  </label>
+                </div>
 
                 {!uploadedImagePreview ? (
                   <div
@@ -708,7 +841,7 @@ export default function VerifierPage({ account }) {
                         <span className="font-bold text-sm text-primary">Dữ Liệu Mật Mã & On-Chain</span>
                       </div>
                       <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-bold">
-                        EIP-712 / W3C
+                        EIP-191 / W3C VC 2.0
                       </span>
                     </div>
 
@@ -729,7 +862,30 @@ export default function VerifierPage({ account }) {
                       </div>
 
                       <div className="flex items-center justify-between p-2.5 rounded-lg bg-surface-subtle border border-border-ui">
-                        <span className="font-semibold text-text-sub">Thuộc tính che giấu (ZKP Commitments):</span>
+                        <span className="font-semibold text-text-sub">Chữ ký số Nhà trường (Issuer EIP-191):</span>
+                        <span className={`font-bold ${verificationResult.data.issuerSigCheck?.present ? 'text-emerald-700' : 'text-amber-700'}`}>
+                          {verificationResult.data.issuerSigCheck?.present ? 'Đã xác thực hợp lệ' : 'Xác thực qua On-Chain'}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between p-2.5 rounded-lg bg-surface-subtle border border-border-ui">
+                        <span className="font-semibold text-text-sub">Đối tượng nhận (Audience) & Nonce:</span>
+                        <span className="font-bold text-primary">
+                          {verificationResult.data.audience} {verificationResult.data.nonce ? `(${verificationResult.data.nonce.slice(0, 10)}...)` : ''}
+                        </span>
+                      </div>
+
+                      {verificationResult.data.merkleMeta && (
+                        <div className="flex items-center justify-between p-2.5 rounded-lg bg-surface-subtle border border-border-ui">
+                          <span className="font-semibold text-text-sub">Cây Merkle nhị phân (Binary Merkle Tree):</span>
+                          <span className="font-bold text-emerald-700">
+                            {verificationResult.data.merkleMeta.leafCount} lá • {verificationResult.data.merkleMeta.treeDepth} tầng
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between p-2.5 rounded-lg bg-surface-subtle border border-border-ui">
+                        <span className="font-semibold text-text-sub">Thuộc tính che giấu (Salted Blind Hashes):</span>
                         <span className="font-bold text-primary">{Object.keys(verificationResult.data.blindedHashes || {}).length} trường</span>
                       </div>
 

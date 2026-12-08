@@ -1,62 +1,66 @@
 import { network } from "hardhat";
+import * as os from "os";
 
 async function main() {
-  console.log(" Bắt đầu đo lường Gas Cost cho các thao tác chính...\n");
+  console.log("=================================================================");
+  console.log(" DO LUONG CHI PHI GAS (GAS COST BENCHMARK)");
+  console.log("=================================================================");
+  console.log(`Moi truong: Node ${process.version} | OS: ${os.type()} ${os.release()} (${os.arch()})`);
+  console.log("Cau hinh  : Solidity 0.8.20 | EVM: berlin | Optimizer: enabled (200 runs)\n");
 
   const { ethers } = await network.create();
   const [deployer, issuer, holder, verifier] = await ethers.getSigners();
-  const gasData: { Hành_động: string; Gas_sử_dụng: string }[] = [];
+  const gasData: { Thao_tac: string; Ham_thuc_thi: string; Gas_su_dung: string }[] = [];
 
-  async function recordGas(actionName: string, tx: any) {
+  async function recordGas(actionName: string, fnName: string, tx: any) {
     const receipt = await tx.wait();
     gasData.push({
-      Hành_động: actionName,
-      Gas_sử_dụng: receipt.gasUsed.toString(),
+      Thao_tac: actionName,
+      Ham_thuc_thi: fnName,
+      Gas_su_dung: receipt.gasUsed.toString(),
     });
   }
 
-  console.log("Đang đo: Deploy DIDRegistry...");
   const didRegistry = await ethers.deployContract("DIDRegistry");
-  await recordGas("Deploy DIDRegistry", didRegistry.deploymentTransaction());
+  await recordGas("Deploy DIDRegistry", "constructor()", didRegistry.deploymentTransaction());
 
-  console.log("Đang đo: Deploy CredentialRegistry...");
   const credRegistry = await ethers.deployContract("CredentialRegistry");
-  await recordGas("Deploy CredentialRegistry", credRegistry.deploymentTransaction());
+  await recordGas("Deploy CredentialRegistry", "constructor()", credRegistry.deploymentTransaction());
 
-  console.log("Đang đo: Deploy IdentityVerifier...");
   const didAddress = await didRegistry.getAddress();
   const credAddress = await credRegistry.getAddress();
   const identityVerifier = await ethers.deployContract("IdentityVerifier", [didAddress, credAddress]);
-  await recordGas("Deploy IdentityVerifier", identityVerifier.deploymentTransaction());
+  await recordGas("Deploy IdentityVerifier", "constructor(did, cred)", identityVerifier.deploymentTransaction());
 
-  console.log("Đang đo: Đăng ký DID...");
   const registerTx = await didRegistry.connect(holder).registerDID("pk_test_123", "https://example.com/did");
-  await recordGas("Đăng ký DID (Holder)", registerTx);
+  await recordGas("Dang ky DID (Holder)", "registerDID()", registerTx);
 
-  console.log("Đang đo: Cấp quyền Issuer...");
   const authorizeTx = await credRegistry.connect(deployer).authorizeIssuer(issuer.address);
-  await recordGas("Cấp quyền Issuer (Owner)", authorizeTx);
+  await recordGas("Cap quyen Issuer (Owner)", "authorizeIssuer()", authorizeTx);
 
-  console.log("Đang đo: Cấp chứng chỉ...");
   const credHash = ethers.id("Credential Data 123");
-  const expireDate = Math.floor(Date.now() / 1000) + 3600; 
-  const issueTx = await credRegistry.connect(issuer).issueCredential(holder.address, credHash, "Student ID", expireDate);
-  await recordGas("Cấp chứng chỉ (Issuer)", issueTx);
+  const expireDate = Math.floor(Date.now() / 1000) + 3600;
+  const issueTx = await credRegistry.connect(issuer).issueCredential(holder.address, credHash, "BachelorDegree", expireDate);
+  await recordGas("Cap chung chi (Issuer)", "issueCredential()", issueTx);
 
-  console.log("Đang đo: Xác minh danh tính...");
   const verifyTx = await identityVerifier.connect(verifier).verifyIdentity(holder.address, credHash);
-  await recordGas("Xác minh danh tính (Verifier)", verifyTx);
+  await recordGas("Xac minh + Audit Log (Verifier)", "verifyIdentity()", verifyTx);
 
-  console.log("Đang đo: Thu hồi chứng chỉ...");
+  const [readValid] = await credRegistry.connect(verifier).verifyCredential(credHash);
+  gasData.push({
+    Thao_tac: `Xac minh chi doc (${readValid ? "hop le" : "loi"})`,
+    Ham_thuc_thi: "verifyCredential() [view]",
+    Gas_su_dung: "0",
+  });
+
   const revokeTx = await credRegistry.connect(issuer).revokeCredential(credHash);
-  await recordGas("Thu hồi chứng chỉ (Issuer)", revokeTx);
+  await recordGas("Thu hoi chung chi (Issuer)", "revokeCredential()", revokeTx);
 
-  console.log("\n================ KẾT QUẢ ĐO GAS COST ================\n");
+  console.log("================ KET QUA DO GAS COST ================\n");
   console.table(gasData);
-  console.log("\n(Bạn có thể sao chép bảng trên vào báo cáo nghiên cứu)\n");
 }
 
 main().catch((error) => {
-  console.error("Lỗi:", error);
+  console.error("Loi:", error);
   process.exitCode = 1;
 });

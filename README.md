@@ -1,4 +1,4 @@
-﻿# Hệ thống Quản lý Danh tính Phân tán (DID System)
+# Hệ thống Quản lý Danh tính Phân tán (DID System)
 
 Dự án Nghiên cứu Khoa học (NCKH) xây dựng **Hệ thống Quản lý Danh tính và Văn bằng Số** dựa trên công nghệ **Blockchain (Ethereum/Ganache)** và mô hình **Danh tính Phi tập trung (DID - Decentralized Identifiers)** theo chuẩn W3C.
 
@@ -7,15 +7,15 @@ Dự án Nghiên cứu Khoa học (NCKH) xây dựng **Hệ thống Quản lý D
 |---|---|
 | **Lê Minh Tú** | Viết Smart Contract & Hardhat Tests |
 | **Nguyễn Xuân Vinh** | Tích hợp Backend (Web3/Ethers.js) & Hardhat Scripts |
-| **Lương Hồng Anh** | Phát triển Frontend (React.js, Vite) |
+| **Lương Hà Minh Anh** | Phát triển Frontend (React.js, Vite, Tailwind CSS) |
 | **Nguyễn Lương An** | Đóng gói Docker & Triển khai môi trường ảo hóa (Ubuntu) |
-| **Duy Mạnh** | Cấu hình Mạng (Ganache), Đánh giá Hiệu năng & Bảo mật |
+| **Ngô Duy Mạnh** | Cấu hình Mạng (Ganache), Đánh giá Hiệu năng & Bảo mật |
 
 ---
 
 ## 1. Tổng quan Kiến trúc Hệ thống
 
-Hệ thống triển khai mô hình **3 nhà** (Issuer — Holder — Verifier) theo tiêu chuẩn Verifiable Credentials (W3C VC Data Model 1.1):
+Hệ thống triển khai mô hình **3 nhà** (Issuer — Holder — Verifier) theo tiêu chuẩn **W3C Verifiable Credentials Data Model 2.0** (`https://www.w3.org/ns/credentials/v2`):
 
 ```
 ┌────────────────────────────────────────────────────────┐
@@ -68,138 +68,128 @@ Hệ thống triển khai mô hình **3 nhà** (Issuer — Holder — Verifier) 
 | 4 | Thu hồi bằng cấp real-time on-chain (Revocation) | ✅ |
 | 5 | Ví sinh viên: Xem, quản lý và chia sẻ bằng cấp | ✅ |
 | 6 | Xác minh bằng cấp on-chain (IdentityVerifier) | ✅ |
-| 7 | Ghi Audit Log xác minh on-chain (bảo vệ pháp lý) | ✅ |
-| 8 | **Tiết lộ có chọn lọc (Selective Disclosure / ZKP-lite)** | ✅ |
-| 9 | **Mã QR chống phát lại có thời hạn (Time-Bound Anti-Replay VP)** | ✅ |
+| 7 | Ghi Audit Log xác minh on-chain (tùy chọn opt-in, mặc định tắt theo Luật 91/2025/QH15) | ✅ |
+| 8 | **Tiết lộ có chọn lọc (Salted Binary Merkle Tree Selective Disclosure)** | ✅ |
+| 9 | **Chữ ký số của Nhà trường (Issuer EIP-191 Proof) trên tệp VC chuẩn W3C VC 2.0** | ✅ |
+| 10 | **Chống phát lại 3 lớp (TTL + Lưu Nonce đã dùng + Đối chiếu Audience — SEC-02 & SEC-06)** | ✅ |
 
 ---
 
 ## 4. Cơ chế Khoa học Trọng tâm (Chi tiết)
 
-### 4.1 🔐 Tiết lộ có chọn lọc (Selective Disclosure / ZKP-lite)
+### 4.1 🔐 Tiết lộ có chọn lọc (Salted Binary Merkle Selective Disclosure)
 
-> **Ý nghĩa NCKH:** Sinh viên chứng minh "Đã tốt nghiệp Xuất sắc ngành CNTT" mà **không lộ** GPA, Số CCCD, Ngày sinh hay bất kỳ thông tin nhạy cảm nào cho nhà tuyển dụng.
+> **Ý nghĩa NCKH:** Sinh viên chứng minh "Đã tốt nghiệp Xuất sắc ngành CNTT" mà **không lộ** giá trị GPA, Số CCCD, Ngày sinh hay thông tin nhạy cảm cho nhà tuyển dụng. Hệ thống sử dụng **Salted Hash Commitment kết hợp Cây Merkle nhị phân (Binary Merkle Tree)** — Verifier biết tên trường bị ẩn thông qua mã băm cam kết nhưng không thể biết giá trị thực.
 
 #### Quy trình Toán học (4 bước):
 
-**Bước 1 — Khởi tạo Salted Claims (Trường ĐH — Issuer):**
+**Bước 1 — Khởi tạo Salted Claims & Cây Merkle nhị phân (Trường ĐH — Issuer):**
 ```
 Với mỗi thuộc tính i (studentName, gpa, nationalId...):
   salt_i = randomBytes(32)  ← Muối ngẫu nhiên 256-bit
-  claimHash_i = keccak256("attributeName:value:salt_i")
+  leaf_i = keccak256("attributeName:value:salt_i")
+
+Sắp xếp leaf_i theo thứ tự bảng chữ cái của khóa → 8 lá [L0..L7]
+Dựng Binary Merkle Tree (4 tầng):
+  node = solidityPackedKeccak256(["bytes32", "bytes32"], [left, right])
+→ merkleRoot (vcHash) được ký số bởi Issuer (EIP-191) và neo bất biến lên CredentialRegistry.sol
 ```
 
-**Bước 2 — Tính Root Hash và Neo lên Blockchain:**
+**Bước 2 — Ký số Nhà trường (Issuer Proof — W3C VC 2.0):**
 ```
-Sắp xếp claimHash_i theo bảng chữ cái → [h1, h2, ..., h8]
-vcHash (Root Hash) = keccak256(h1 || h2 || ... || h8)
-→ vcHash được lưu bất biến trên CredentialRegistry.sol
+Issuer ký số cam kết VC bằng khóa riêng MetaMask:
+  issuerSignature = signMessage({ credentialHash, issuer, holder, validFrom, validUntil, type })
+→ Đính kèm trường proof (EthereumPersonalSignature2021) vào tệp VC JSON.
 ```
 
 **Bước 3 — Sinh Selective Presentation (Sinh viên — Holder):**
 ```
 Trường được phép tiết lộ (VD: studentName, major, classification):
-  → Gửi kèm (value, salt) — Verifier tính lại được claimHash
+  → Gửi kèm (value, salt) và đường dẫn Merkle Proof (3 bước cho cây 8 lá)
 
 Trường cần che giấu (VD: gpa, nationalId, dateOfBirth):
-  → Chỉ gửi claimHash (Blind Hash Commitment)
+  → Chỉ gửi leafHash (Salted Blind Hash Commitment)
   → Verifier KHÔNG có cách nào biết giá trị thực
 ```
 
-**Bước 4 — Xác minh không tiết lộ (Doanh nghiệp — Verifier):**
+**Bước 4 — Xác minh 4 tầng (Doanh nghiệp — Verifier):**
 ```
-Tái lập lại:
-  claimHash_i (cho trường mở)  = keccak256(key:disclosed_value:salt)
-  claimHash_j (cho trường ẩn)  = blindedHash (nhận trực tiếp)
-  
-Tính: calculatedRoot = keccak256(h1 || h2 || ... || h8)
-
-So sánh: calculatedRoot == vcHash trên Blockchain?
-  ✅ KHỚP → Bằng cấp hợp lệ (dù không biết các trường ẩn)
-  ❌ LỆCH → Dữ liệu bị giả mạo → Từ chối
+[1] Schema, TTL, Nonce & Audience:
+    - Kiểm tra expiresAt > Date.now() (chống phát lại sau TTL - SEC-02)
+    - Đối chiếu audience khớp với đơn vị xác minh (SEC-06b)
+    - Kiểm tra nonce chưa từng tồn tại trong bộ nhớ usedNonces (chống phát lại trong TTL - SEC-06a)
+[2] Chữ ký mật mã kép (Holder + Issuer):
+    - Xác minh chữ ký EIP-191 của Sinh viên trên VP
+    - Xác minh chữ ký EIP-191 của Nhà trường trên VC
+[3] Tái lập Cây Merkle nhị phân & Merkle Proof:
+    - Tái lập các nút lá từ (value, salt) + blindedHashes → dựng lại Binary Merkle Root
+    - Xác minh từng đường dẫn Merkle Proof cho các thuộc tính công khai
+    - So sánh calculatedRoot == vcHash
+[4] Đối chiếu Smart Contract on-chain (chế độ chỉ đọc — 0 gas):
+    - Kiểm tra vcHash tồn tại, chưa bị thu hồi (isRevoked == false), đúng Holder & khớp Issuer
+    - Ghi nhận nonce vào usedNonces; Audit Log on-chain mặc định tắt để bảo vệ quyền riêng tư (Luật 91/2025/QH15)
 ```
 
-#### 3 Tầng Bảo mật Chống làm giả:
+#### 4 Tầng Bảo mật Chống làm giả & Chống phát lại:
 | Tầng | Cơ chế | Phát hiện khi |
 |---|---|---|
-| **1 — Chữ ký số (ECDSA)** | `ethers.verifyMessage(payload, signature)` | Chữ ký không khớp ví holder |
-| **2 — Cam kết Salted Hash** | Tái lập Root Hash từ claim hashes | Bất kỳ thuộc tính ẩn/hiện bị sửa |
-| **3 — Smart Contract on-chain** | Đối chiếu `vcHash` trên `CredentialRegistry` | Bằng không tồn tại / đã thu hồi |
+| **1 — Anti-Replay 3 lớp** | TTL (`expiresAt`) + `usedNonces` + `audience` | Phát lại sau TTL (SEC-02), phát lại trong TTL (SEC-06a), sai đơn vị nhận (SEC-06b) |
+| **2 — Chữ ký số kép (ECDSA EIP-191)** | `ethers.verifyMessage` cho cả Holder và Issuer | VP bị sửa đổi hoặc giả mạo chữ ký Nhà trường |
+| **3 — Binary Merkle Tree + Salted Hash** | Dựng lại cây nhị phân & xác minh Merkle Proof | Bất kỳ thuộc tính ẩn/hiện bị sửa dù chỉ 1 ký tự (SEC-03) |
+| **4 — Smart Contract on-chain** | Đối chiếu `vcHash`, `issuer`, `isRevoked` (0 gas) | Văn bằng không tồn tại hoặc đã bị Nhà trường thu hồi |
 
 ---
 
-### 4.2 ⏱️ Mã QR Chống Tấn công Phát lại (Time-Bound Anti-Replay VP)
+### 4.2 ⏱️ Mã QR Chống Tấn công Phát lại (Time-Bound & One-Time Anti-Replay VP)
 
-> **Vấn đề bảo mật:** Kẻ gian có thể lấy mã QR VP của sinh viên từ Doanh nghiệp A và tái sử dụng nó để mạo danh tại Doanh nghiệp B.
+> **Vấn đề bảo mật:** Kẻ gian có thể chụp trộm mã QR VP của sinh viên (kể cả khi vẫn còn trong thời hạn 15 phút TTL) và tái sử dụng lại tại cùng doanh nghiệp hoặc mang sang nộp cho doanh nghiệp khác.
 
-#### Cơ chế chống phát lại (3 lớp):
-
-**Lớp 1 — Thời hạn sống động (TTL / Ephemeral Expiration):**
-```json
-{
-  "expiresAt": 1724833200000,  ← Timestamp hết hạn (VD: 15 phút sau khi tạo)
-  ...
-}
-```
-→ Khi `Date.now() > expiresAt`: Từ chối tức thì với thông báo hết hạn.
-
-**Lớp 2 — Mã thử thách ngẫu nhiên (Cryptographic Nonce):**
-```json
-{
-  "nonce": "0x7f3a2b9e4c1d8f05...",  ← 128-bit random, mỗi lần tạo VP là unique
-  ...
-}
-```
-→ Mỗi Verifiable Presentation là hoàn toàn duy nhất (One-Time Use).
-
-**Lớp 3 — Khóa đối tượng nhận (Audience Binding):**
-```json
-{
-  "audience": "FPT_SOFTWARE",  ← VP này chỉ dành cho FPT Software
-  ...
-}
-```
-→ Sinh viên có thể giới hạn VP chỉ có hiệu lực với một đơn vị nhận cụ thể.
-
-#### Luồng hoạt động toàn bộ:
-```
-Sinh viên tạo VP:
-  [1] Chọn trường tiết lộ + trường ẩn (Selective Disclosure)
-  [2] Đặt thời hạn sống: 5 / 15 / 60 / 1440 phút
-  [3] (Tùy chọn) Ghi tên đơn vị nhận: "FPT Software"
-  [4] Ký số bằng private key MetaMask:
-      signature = signMessage({vcHash, holder, timestamp, expiresAt, nonce, audience, disclosedKeys})
-  [5] Xuất mã QR / VP JSON → Gửi cho Doanh nghiệp
-
-Doanh nghiệp xác minh (theo thứ tự):
-  [1] Parse JSON → Nhận diện VP dạng Selective Disclosure hay Legacy
-  [2] Kiểm tra expiresAt > Date.now() → Từ chối nếu hết hạn
-  [3] Xác thực ECDSA signature → Từ chối nếu chữ ký lỗi/giả
-  [4] Tái lập Root Hash từ Disclosed + Blinded Hashes → Từ chối nếu bị sửa
-  [5] Gọi IdentityVerifier.verifyIdentity(holder, vcHash) on-chain
-      → Kiểm tra DID hoạt động + VC chưa thu hồi + VC thuộc đúng Holder
-  [6] Ghi Audit Log on-chain (IdentityVerifier event)
-  [7] Hiển thị kết quả:
-      🟢 Thuộc tính được tiết lộ + xác thực
-      🔒 Thuộc tính được bảo vệ quyền riêng tư (Đã ẩn an toàn)
-```
+#### Cơ chế chống phát lại (3 lớp đã cài đặt đầy đủ ở cả Holder và Verifier):
+- **Lớp 1 — Thời hạn sống động (`expiresAt` / TTL):** Từ chối tức thì khi `Date.now() > expiresAt` (SEC-02).
+- **Lớp 2 — Lưu vết Nonce đã sử dụng (`usedNonces` — One-Time Use):** Verifier lưu tập các `nonce` 128-bit đã xác minh thành công; mọi hành vi gửi lại cùng VP trong thời hạn TTL bị chặn 100% (SEC-06a).
+- **Lớp 3 — Khóa đối tượng nhận (`audience` Binding):** Verifier đối chiếu `vp.audience` với định danh đơn vị đang xác minh; nếu khác nhau sẽ từ chối ngay (SEC-06b).
 
 ---
 
-## 5. Dữ liệu Thực nghiệm (Kết quả Đo lường Khoa học)
+## 5. Dữ liệu Thực nghiệm (Bộ số liệu thống nhất)
 
-| Chỉ số đo lường | Giá trị thực nghiệm |
-|---|---|
-| Thời gian sinh Salted Claims (8 thuộc tính) | `< 1 ms` |
-| Thời gian ký số VP (MetaMask) | `< 200 ms` |
-| Thời gian xác minh chữ ký số (off-chain) | `< 2 ms` |
-| Thời gian tái lập Root Hash toán học | `< 1 ms` |
-| Thời gian gọi `issueCredential()` on-chain | `~ 70,000 gas` |
-| Thời gian gọi `verifyIdentity()` on-chain | `~ 35,000 gas` |
-| Thời gian gọi `revokeCredential()` on-chain | `~ 25,000 gas` |
-| Dữ liệu lưu trên Blockchain | **Chỉ Hash (32 bytes)** — Không lưu thông tin cá nhân |
-| Kết quả Tấn công Giả mạo thuộc tính ẩn | **Bị chặn 100%** (Root Hash bị lệch) |
-| Kết quả Tấn công Phát lại sau TTL | **Bị chặn 100%** (expiresAt expired) |
+**Cấu hình môi trường đo:**
+- **Phần cứng:** Intel Core i9-14900HX (32 threads), RAM 15.7 GB
+- **Hệ điều hành & Runtime:** Windows 11 (Windows_NT 10.0.26200 x64), Node.js `v25.8.1`
+- **Trình biên dịch Smart Contract:** Solidity `0.8.20`, EVM target `berlin`, Optimizer `enabled (200 runs)`
+- **Bộ kiểm thử tự động (`npx hardhat test`):** **51/51 passing** (`741 ms`)
+
+### 5.1 Chi phí Gas thực tế (`scripts/measure-gas.ts`)
+| Thao tác nghiệp vụ | Hàm thực thi | Chi phí Gas thực tế |
+|---|---|---:|
+| Triển khai hợp đồng định danh | `DIDRegistry.constructor()` | `925,056 gas` |
+| Triển khai hợp đồng văn bằng | `CredentialRegistry.constructor()` | `918,177 gas` |
+| Triển khai hợp đồng xác minh | `IdentityVerifier.constructor()` | `840,423 gas` |
+| Sinh viên đăng ký DID | `registerDID()` | `284,676 gas` |
+| Cấp quyền Nhà trường (Owner) | `authorizeIssuer()` | `47,288 gas` |
+| Cấp phát văn bằng (có `expiresAt`) | `issueCredential()` | `208,837 gas` |
+| Cấp phát văn bằng (vô thời hạn `expiresAt = 0`) | `issueCredential()` | `188,867 gas` |
+| Doanh nghiệp xác minh (mặc định chỉ đọc) | `verifyCredential()` (`view`) | `0 gas` |
+| Doanh nghiệp xác minh + ghi Audit Log (tùy chọn) | `verifyIdentity()` | `237,268 gas` |
+| Nhà trường thu hồi văn bằng | `revokeCredential()` | `47,979 gas` |
+
+### 5.2 Hiệu năng xử lý & độ trễ (`scripts/measure-performance.ts`)
+| Tác vụ đo lường | Số lần lặp | Trung bình (Mean) | Độ lệch chuẩn (Std Dev) | Trung vị (Median) | Min / Max |
+|---|---:|---:|---:|---:|---:|
+| Giao dịch `issueCredential()` (EVM cục bộ automining) | 50 tx | `5.22 ms/tx` | `1.24 ms` | `5.42 ms` | `2.13 / 9.26 ms` |
+| Khởi tạo 8 Salted Claims + Binary Merkle Tree (4 tầng) | 100 lần | `0.579 ms` | `0.363 ms` | `0.358 ms` | `0.240 / 2.119 ms` |
+
+> *Ghi chú khoa học:* Độ trễ `5.22 ms/tx` phản ánh chi phí xử lý trên nút EVM cục bộ ở chế độ automining; trên mạng chuỗi khối liên minh hoặc công khai thực tế, thời gian xác nhận cuối cùng sẽ phụ thuộc vào chu kỳ tạo khối (block time) của mạng lưới.
+
+### 5.3 Kết quả kiểm thử bảo mật (`scripts/test_advanced_features.ts` & `scripts/simulate-replay-attack.ts`)
+| Mã kiểm thử | Kịch bản tấn công | Kết quả |
+|---|---|---|
+| **SEC-01** | Phát lại Raw Signed TX trên mạng EVM | **Bị chặn 100%** (EVM `Nonce too low`) |
+| **SEC-02** | Phát lại VP sau khi hết hạn TTL | **Bị chặn 100%** (`expiresAt` expired) |
+| **SEC-03** | Chỉnh sửa thuộc tính công khai / ẩn trong VP | **Bị chặn 100%** (Binary Merkle Proof & Root sai lệch) |
+| **SEC-06a** | Phát lại VP trong thời hạn TTL 15 phút | **Bị chặn 100%** (Trùng `nonce` trong `usedNonces`) |
+| **SEC-06b** | Dùng VP cấp cho đơn vị A nộp cho đơn vị B | **Bị chặn 100%** (Sai `audience`) |
+| **ISSUER-SIG** | Giả mạo chữ ký số Nhà trường trên tệp VC | **Bị chặn 100%** (Khôi phục chữ ký không khớp Issuer) |
 
 ---
 

@@ -1,98 +1,122 @@
 import { network } from "hardhat";
+import * as os from "os";
+
+function calcStats(values: number[]) {
+  const n = values.length;
+  const total = values.reduce((a, b) => a + b, 0);
+  const mean = total / n;
+  const sorted = [...values].sort((a, b) => a - b);
+  const median = n % 2 === 0 ? (sorted[n / 2 - 1] + sorted[n / 2]) / 2 : sorted[Math.floor(n / 2)];
+  const min = sorted[0];
+  const max = sorted[n - 1];
+  const variance = values.reduce((acc, v) => acc + Math.pow(v - mean, 2), 0) / (n > 1 ? n - 1 : 1);
+  const stdDev = Math.sqrt(variance);
+  return { total, mean, median, min, max, stdDev };
+}
+
+function buildBinaryMerkleRoot(ethers: any, leaves: string[]): string {
+  let current = leaves.map((h) => h.toLowerCase());
+  while (current.length > 1) {
+    const next: string[] = [];
+    for (let i = 0; i < current.length; i += 2) {
+      const left = current[i];
+      const right = i + 1 < current.length ? current[i + 1] : current[i];
+      next.push(ethers.solidityPackedKeccak256(["bytes32", "bytes32"], [left, right]).toLowerCase());
+    }
+    current = next;
+  }
+  return current[0];
+}
 
 async function main() {
   const { ethers } = await (network as any).create();
 
-  console.log("=========================================================");
-  console.log(" BẮT ĐẦU ĐO LƯỜNG HIỆU NĂNG (LATENCY) CỦA SMART CONTRACT");
-  console.log("=========================================================\n");
+  const cpus = os.cpus();
+  const cpuModel = cpus.length > 0 ? cpus[0].model.trim() : "Unknown CPU";
+  const ramGb = (os.totalmem() / (1024 ** 3)).toFixed(1);
+
+  console.log("=================================================================");
+  console.log(" DO LUONG HIEU NANG HE THONG (LATENCY & CRYPTO BENCHMARK)");
+  console.log("=================================================================");
+  console.log(`Phan cung : ${cpuModel} | ${cpus.length} threads | RAM ${ramGb} GB`);
+  console.log(`Moi truong: Node ${process.version} | OS: ${os.type()} ${os.release()}`);
+  console.log("Cau hinh  : Solidity 0.8.20 | EVM: berlin | Optimizer: 200 runs\n");
 
   const [deployer, issuer, holder] = await ethers.getSigners();
 
-  console.log("[1] Khởi tạo môi trường và Smart Contract...");
   const CredentialRegistry = await ethers.getContractFactory("CredentialRegistry");
   const credentialRegistry = await CredentialRegistry.deploy();
   await credentialRegistry.waitForDeployment();
-  
   await credentialRegistry.connect(deployer).authorizeIssuer(issuer.address);
-  console.log("    -> Khởi tạo thành công!\n");
 
-  const NUM_TRANSACTIONS = 50;
-  console.log(`[2] Đang thực hiện gửi ${NUM_TRANSACTIONS} giao dịch "issueCredential" liên tiếp...`);
-  console.log("    Vui lòng đợi trong giây lát...\n");
-
-  let totalTime = 0;
-  let minTime = Number.MAX_SAFE_INTEGER;
-  let maxTime = 0;
-
-  const latencies: number[] = [];
-
+  const NUM_TX = 50;
+  const txLatencies: number[] = [];
   const credentialType = "UniversityDegree";
-  const expiresAt = Math.floor(Date.now() / 1000) + 365 * 24 * 60 * 60; 
+  const expiresAt = Math.floor(Date.now() / 1000) + 365 * 24 * 60 * 60;
 
-  for (let i = 0; i < NUM_TRANSACTIONS; i++) {
-    
+  for (let i = 0; i < NUM_TX; i++) {
     const credentialHash = ethers.id(`BangTotNghiep_${i}`);
-    
-    const startTime = performance.now();
-
+    const t0 = performance.now();
     const tx = await credentialRegistry.connect(issuer).issueCredential(
       holder.address,
       credentialHash,
       credentialType,
       expiresAt
     );
-
     await tx.wait();
-    
-    const endTime = performance.now();
-    const latencyMs = endTime - startTime;
-    
-    latencies.push(latencyMs);
-    totalTime += latencyMs;
-    
-    if (latencyMs < minTime) minTime = latencyMs;
-    if (latencyMs > maxTime) maxTime = latencyMs;
-
-    if ((i + 1) % 10 === 0) {
-      process.stdout.write(`    Đã chạy ${i + 1}/${NUM_TRANSACTIONS} giao dịch...\n`);
-    }
+    txLatencies.push(performance.now() - t0);
   }
 
-  const averageTime = totalTime / NUM_TRANSACTIONS;
+  const txStats = calcStats(txLatencies);
 
-  console.log("\n=========================================================");
-  console.log(" BÁO CÁO KẾT QUẢ ĐO LƯỜNG HIỆU NĂNG (LATENCY TỔNG HỢP)");
-  console.log("=========================================================\n");
-  
-  const resultsTable = [
-    {
-      "Chỉ số đo lường (Metric)": "Số lượng Giao dịch (Tx)",
-      "Giá trị": `${NUM_TRANSACTIONS} txs`
-    },
-    {
-      "Chỉ số đo lường (Metric)": "Tổng thời gian thực thi",
-      "Giá trị": `${totalTime.toFixed(2)} ms`
-    },
-    {
-      "Chỉ số đo lường (Metric)": "Thời gian Confirm Nhanh nhất",
-      "Giá trị": `${minTime.toFixed(2)} ms`
-    },
-    {
-      "Chỉ số đo lường (Metric)": "Thời gian Confirm Chậm nhất",
-      "Giá trị": `${maxTime.toFixed(2)} ms`
-    },
-    {
-      "Chỉ số đo lường (Metric)": "ĐỘ TRỄ TRUNG BÌNH (Average Latency)",
-      "Giá trị": `${averageTime.toFixed(2)} ms / tx`
-    }
+  const NUM_CRYPTO = 100;
+  const cryptoLatencies: number[] = [];
+  const sampleFields = [
+    ["studentName", "Le Minh Tu"],
+    ["studentId", "0405369"],
+    ["major", "Cong nghe Thong tin"],
+    ["gpa", "3.85"],
+    ["classification", "Xuat sac"],
+    ["graduationYear", "2026"],
+    ["dateOfBirth", "2002-05-15"],
+    ["nationalId", "001202012345"],
   ];
 
-  console.table(resultsTable);
+  for (let i = 0; i < NUM_CRYPTO; i++) {
+    const t0 = performance.now();
+    const leaves = sampleFields
+      .slice()
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([k, v]) => {
+        const salt = ethers.hexlify(ethers.randomBytes(32));
+        return ethers.keccak256(ethers.toUtf8Bytes(`${k}:${v}:${salt}`));
+      });
+    buildBinaryMerkleRoot(ethers, leaves);
+    cryptoLatencies.push(performance.now() - t0);
+  }
 
-  console.log("\n[KẾT LUẬN]:");
-  console.log(`- Tốc độ xử lý của EVM trên Ganache cục bộ rất nhanh, trung bình mất khoảng ~${averageTime.toFixed(0)} mili-giây để xác thực và lưu vĩnh viễn 1 chứng chỉ lên Blockchain.`);
-  console.log("- Độ trễ (Latency) thấp này hoàn toàn đáp ứng được yêu cầu của một hệ thống quản lý danh tính (DID) trong môi trường thực tế.");
+  const cryptoStats = calcStats(cryptoLatencies);
+
+  console.log("--- 1. HIEU NANG GIAO DICH ON-CHAIN (issueCredential) ---");
+  console.table([
+    { Chi_so: "So lan lap (Samples)", Gia_tri: `${NUM_TX} giao dich` },
+    { Chi_so: "Tong thoi gian", Gia_tri: `${txStats.total.toFixed(2)} ms` },
+    { Chi_so: "Trung binh (Mean)", Gia_tri: `${txStats.mean.toFixed(2)} ms / tx` },
+    { Chi_so: "Do lech chuan (Std Dev)", Gia_tri: `${txStats.stdDev.toFixed(2)} ms` },
+    { Chi_so: "Trung vi (Median)", Gia_tri: `${txStats.median.toFixed(2)} ms` },
+    { Chi_so: "Nho nhat (Min)", Gia_tri: `${txStats.min.toFixed(2)} ms` },
+    { Chi_so: "Lon nhat (Max)", Gia_tri: `${txStats.max.toFixed(2)} ms` },
+  ]);
+
+  console.log("\n--- 2. HIEU NANG MAT MA OFF-CHAIN (8 Salted Claims + Binary Merkle Tree) ---");
+  console.table([
+    { Chi_so: "So lan lap (Samples)", Gia_tri: `${NUM_CRYPTO} lan` },
+    { Chi_so: "Trung binh (Mean)", Gia_tri: `${cryptoStats.mean.toFixed(3)} ms` },
+    { Chi_so: "Do lech chuan (Std Dev)", Gia_tri: `${cryptoStats.stdDev.toFixed(3)} ms` },
+    { Chi_so: "Trung vi (Median)", Gia_tri: `${cryptoStats.median.toFixed(3)} ms` },
+    { Chi_so: "Nho nhat (Min)", Gia_tri: `${cryptoStats.min.toFixed(3)} ms` },
+    { Chi_so: "Lon nhat (Max)", Gia_tri: `${cryptoStats.max.toFixed(3)} ms` },
+  ]);
 }
 
 main()

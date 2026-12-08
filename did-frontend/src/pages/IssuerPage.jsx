@@ -2,7 +2,11 @@ import { useState, useEffect } from 'react';
 import { ethers } from 'ethers';
 import { getSigner, getProvider, shortAddr, formatTimestamp } from '../utils/web3';
 import { CONTRACT_ADDRESSES, DID_REGISTRY_ABI, CREDENTIAL_REGISTRY_ABI } from '../utils/contracts';
-import { createSaltedCredential } from '../utils/selectiveDisclosure';
+import {
+  createSaltedCredential,
+  buildIssuerSigningMessage,
+  attachIssuerProof,
+} from '../utils/selectiveDisclosure';
 
 export default function IssuerPage({ account }) {
   const [didDoc, setDidDoc] = useState(null);
@@ -181,13 +185,17 @@ export default function IssuerPage({ account }) {
         ? Math.floor(new Date(expiresAt).getTime() / 1000)
         : 0;
 
-      const { vc, rootHash } = createSaltedCredential({
+      const { vc: unsignedVc, rootHash } = createSaltedCredential({
         issuerDid: `did:ethr:${account}`,
         holderDid: `did:ethr:${studentDid.trim()}`,
         credType: degreeType,
         claims,
         expiresAt: expiryNum,
       });
+
+      const issuerSigningMsg = buildIssuerSigningMessage(unsignedVc);
+      const issuerSignature = await signer.signMessage(issuerSigningMsg);
+      const vc = attachIssuerProof(unsignedVc, issuerSignature, account);
 
       const tx = await credContract.issueCredential(
         studentDid.trim(),
@@ -201,7 +209,7 @@ export default function IssuerPage({ account }) {
       setLastIssuedVc(vc);
       setIssueStatus({
         type: "success",
-        msg: `Cấp phát văn bằng thành công!\nHash: ${rootHash}\nTx: ${tx.hash}`,
+        msg: `Cấp phát và ký số văn bằng (W3C VC 2.0 + Binary Merkle) thành công!\nMerkle Root: ${rootHash}\nChữ ký Issuer: ${issuerSignature.slice(0, 22)}...\nTx: ${tx.hash}`,
       });
 
       const normalizedHolder = studentDid.trim().toLowerCase();
