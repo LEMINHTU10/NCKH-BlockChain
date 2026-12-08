@@ -336,6 +336,9 @@ export default function HolderPage({ account }) {
           presentationPayload: rawPayload,
           presentedClaims,
           blindedHashes,
+          merkleProofs,
+          merkleDepth,
+          issuerProof,
           allKeys,
           nonce,
         } = createSelectivePresentation(vcForPres, disclosedKeys, {
@@ -355,12 +358,17 @@ export default function HolderPage({ account }) {
         const signature = await signer.signMessage(messageToSign);
 
         fullVp = {
+          "@context": ["https://www.w3.org/ns/credentials/v2"],
+          type: ["VerifiablePresentation", "SaltedMerklePresentation"],
           holderAddress: account,
           vcHash: currentCred.hash,
           signature,
           presentationPayload,
           presentedClaims,
           blindedHashes,
+          merkleProofs,
+          merkleDepth,
+          issuerProof,
           allKeys,
           expirationTimestamp,
           nonce,
@@ -539,7 +547,7 @@ export default function HolderPage({ account }) {
         </div>
         <div className="flex items-center gap-3">
           <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[11px] flex items-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span> EIP-712 & Merkle Claims Verified
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span> EIP-191 & Binary Merkle Verified
           </span>
         </div>
       </div>
@@ -629,8 +637,8 @@ export default function HolderPage({ account }) {
               <span className="font-mono text-primary truncate max-w-[150px]">{didDoc ? didDoc.did : `did:ethr:${shortAddr(account, 6)}`}</span>
             </div>
             <div className="flex items-baseline gap-2">
-              <span className="text-text-muted w-24 shrink-0">Cơ chế ZKP:</span>
-              <span className="font-medium text-text-main">Salted Merkle Commitments</span>
+              <span className="text-text-muted w-24 shrink-0">Tiết lộ chọn lọc:</span>
+              <span className="font-medium text-text-main">Salted Binary Merkle Tree</span>
             </div>
           </div>
 
@@ -706,11 +714,11 @@ export default function HolderPage({ account }) {
                           </span>
                         )}
                         {cred.vcData ? (
-                          <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 font-bold" title="Đã có đủ dữ liệu muối mật mã để tạo mã trình ký ZKP">
-                            <span className="material-symbols-outlined text-[12px]">verified</span> ZKP READY
+                          <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 font-bold" title="Đã có đủ muối mật mã và cây Merkle để tạo mã trình ký tiết lộ có chọn lọc">
+                            <span className="material-symbols-outlined text-[12px]">verified</span> MERKLE READY
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 text-[10px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 font-bold" title="Văn bằng on-chain nhưng cần nạp file JSON gốc để tạo ZKP">
+                          <span className="inline-flex items-center gap-1 text-[10px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 font-bold" title="Văn bằng on-chain nhưng cần nạp file JSON gốc để tạo mã trình ký chọn lọc">
                             <span className="material-symbols-outlined text-[12px]">info</span> CẦN TỆP VC
                           </span>
                         )}
@@ -798,7 +806,7 @@ export default function HolderPage({ account }) {
                           <div className="flex-1">
                             <div className="font-bold">Trình duyệt này chưa có Tệp Dữ Liệu Mật Mã gốc (VC JSON)</div>
                             <p className="mt-1 text-amber-800 text-[11px] leading-relaxed">
-                              Văn bằng tồn tại trên Blockchain nhưng chưa có bộ muối mật mã ngẫu nhiên (Salted Claims) sinh ra tại thời điểm cấp bằng. Để có thể tạo mã trình ký VP chuẩn ZKP:
+                              Văn bằng tồn tại trên Blockchain nhưng chưa có bộ muối mật mã ngẫu nhiên (Salted Claims) sinh ra tại thời điểm cấp bằng. Để có thể tạo mã trình ký tiết lộ có chọn lọc:
                             </p>
                             <div className="mt-2.5 flex flex-wrap items-center gap-2">
                               <button
@@ -872,7 +880,7 @@ export default function HolderPage({ account }) {
                               <span className="material-symbols-outlined text-[12px]">
                                 {disclosureOptions[field.key] ? "visibility" : "lock"}
                               </span>
-                              {disclosureOptions[field.key] ? "CÔNG KHAI" : "ẨN (ZKP)"}
+                              {disclosureOptions[field.key] ? "CÔNG KHAI" : "ẨN (HASH)"}
                             </span>
                           </div>
                         ))}

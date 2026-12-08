@@ -17,7 +17,7 @@ export default function LandingPage({ onSelectRole }) {
               Hệ Thống<br />DID Kỹ Thuật Số
             </h1>
             <p className="text-sm text-text-sub leading-relaxed">
-              Quản lý và xác thực bằng cấp dựa trên công nghệ Blockchain và Zero-Knowledge Proofs (ZKP).
+              Quản lý và xác thực bằng cấp dựa trên công nghệ Blockchain, W3C VC 2.0 và Salted Merkle Selective Disclosure.
             </p>
             
             <div className="mt-4 flex items-center gap-2 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded w-fit">
@@ -75,7 +75,7 @@ export default function LandingPage({ onSelectRole }) {
       </div>
       
       <div className="mt-8 text-center text-xs text-text-muted">
-        <p>W3C DID v1.0 Compliant • Ethereum Smart Contracts</p>
+        <p>W3C DID v1.0 & VC 2.0 Compliant • Ethereum Smart Contracts</p>
       </div>
     </div>
   );
